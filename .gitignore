@@ -1,0 +1,11 @@
+
+# Project data and temporary files
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+.env
+/data/**
+!/data/**/
+!/data/**/.gitkeep
+!/data/README.md
