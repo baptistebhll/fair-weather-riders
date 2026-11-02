@@ -1,0 +1,20 @@
+# Data
+
+The data (about 7 GB) are not in the repository. Everything can be rebuilt from public sources with the commands
+below, run from the repository root. Set `FWR_DATA=/some/path` to keep the data folder somewhere else.
+
+## Divvy trips
+Monthly or quarterly zip files (about 2 GB) from https://divvy-tripdata.s3.amazonaws.com/. The bucket's file listing
+stops at November 2024, so the later months are downloaded by file name.
+
+```
+python -m src.data.divvy_build.download        # about 15 min
+python -m src.data.divvy_build.extract
+python -m src.data.divvy_build.stage
+python -m src.data.divvy_build.station_files
+python -m src.data.divvy_build.build_trips     # about 25 min
+python -m src.data.divvy_build.stations
+```
+
+This gives one trip table (`processed/divvy/trips/`), a station table, and a table that maps every old station ID to
+its station. Section 4 of the notebook describes the cleaning.
