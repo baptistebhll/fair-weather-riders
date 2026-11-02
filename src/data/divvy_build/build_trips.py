@@ -1,6 +1,7 @@
 """Step 4: the harmonised trip table, data/processed/divvy/trips/year=YYYY/month=MM/*.parquet. Pre-2020 trips get
 station coordinates from the official station file closest to the trip's quarter, else from the median position of the
-same station id in 2020 trips (coord_src); post-2020 coordinates are as reported."""
+same station id in 2020 trips (coord_src); post-2020 coordinates are as reported. Duplicate trip ids keep one row
+(dup_table)."""
 import sys, time
 import duckdb
 
@@ -62,6 +63,24 @@ def lookup_tables(c):
       LEFT JOIN st_2020 s ON s.station_id = i.station_id""")
 
 
+def dup_table(c):
+    """Trip ids that occur more than once across the staged files: trips exported in two monthly files, a bogus
+    December 2020 copy with a negative duration, and exact duplicate lines in three old quarterly files.
+    Keep one row per trip_id, preferring duration_s >= 0, then the later source file."""
+    c.execute(f"""
+    CREATE OR REPLACE TABLE dup_ids AS
+      SELECT trip_id, count(*) n_copies FROM read_parquet('{W / 'stage'}/*.parquet')
+      GROUP BY trip_id HAVING count(*) > 1""")
+    c.execute(f"""
+    CREATE OR REPLACE TABLE dup_keep AS
+      SELECT * EXCLUDE (rn) FROM (
+        SELECT t.*, row_number() OVER (PARTITION BY t.trip_id
+                  ORDER BY (t.duration_s < 0), t.source_file DESC, t.started_at) rn
+        FROM read_parquet('{W / 'stage'}/*.parquet') t SEMI JOIN dup_ids USING (trip_id)
+      ) WHERE rn = 1""")
+    c.execute("CREATE OR REPLACE TABLE dup_log AS SELECT d.*, k.source_file kept_from FROM dup_ids d JOIN dup_keep k USING (trip_id)")
+
+
 SCHEME = """CASE WHEN t.era = 'pre2020' OR t.source_file LIKE 'Divvy%' THEN 'legacy'
                  WHEN left(t.source_file, 6) <= '202011' THEN 'legacy'
                  WHEN left(t.source_file, 6) <= '202505' THEN 'v2'
@@ -76,8 +95,10 @@ def build(c, years):
         c.execute(f"""
         COPY (
           WITH t AS (
-            SELECT * FROM read_parquet('{W / 'stage'}/*.parquet')
-            WHERE started_at >= TIMESTAMP '{y}-01-01' AND started_at < TIMESTAMP '{y+1}-01-01'
+            SELECT * FROM read_parquet('{W / 'stage'}/*.parquet') s
+            WHERE started_at >= TIMESTAMP '{y}-01-01' AND started_at < TIMESTAMP '{y+1}-01-01' AND NOT EXISTS (SELECT 1 FROM dup_ids d WHERE d.trip_id = s.trip_id)
+            UNION ALL
+            SELECT * FROM dup_keep WHERE started_at >= TIMESTAMP '{y}-01-01' AND started_at < TIMESTAMP '{y+1}-01-01'
           )
           SELECT t.trip_id, t.started_at, t.ended_at, t.duration_s, t.duration_s_reported,
                  t.start_station_id, t.start_station_name, t.end_station_id, t.end_station_name,
@@ -106,6 +127,7 @@ if __name__ == "__main__":
     c = con()
     (W / "tmp").mkdir(exist_ok=True)
     lookup_tables(c)
+    dup_table(c)
     yrs = c.execute(f"SELECT DISTINCT year(started_at) y FROM read_parquet('{W / 'stage'}/*.parquet') ORDER BY 1").fetchall()
     yrs = [r[0] for r in yrs if r[0] is not None]
     if len(sys.argv) > 1:
