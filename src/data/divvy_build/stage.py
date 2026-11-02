@@ -125,8 +125,11 @@ def main(only=None):
         p = CSV / Path(r["zip"]).stem / r["file"]
         if only and only not in p.name:
             continue
-        source = p.name
-        out = STAGE / f"{p.stem}.parquet"
+        # NB: the 202601 zip contains a CSV misnamed 202501-divvy-tripdata.csv, so the
+        # zip stem must be part of both the staged file name and source_file.
+        zstem = Path(r["zip"]).stem
+        source = f"{zstem}/{p.name}"
+        out = STAGE / f"{zstem}__{p.stem}.parquet"
         header = read_header(p)
         era, sql = build_sql(p, header, source)
         t0 = time.time()
