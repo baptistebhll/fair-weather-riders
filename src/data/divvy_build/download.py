@@ -1,4 +1,5 @@
-"""Download every Divvy trip zip into data/raw/divvy/ (resumable, each zip checked)."""
+"""Download every Divvy trip zip into data/raw/divvy/ (resumable, each zip checked). The bucket's listing stops at
+2024-11, so later months are found by probing their file names."""
 import re, time, zipfile, datetime, json, subprocess
 from concurrent.futures import ThreadPoolExecutor
 import requests
@@ -20,6 +21,19 @@ def listed():
         if "<IsTruncated>true" in x and m: tok = m.group(1)
         else: break
     return {k: int(s) for k, _, s in keys if k.endswith(".zip")}
+
+def probe(start="202412", end="202612"):
+    """Monthly zips missing from the listing, found by asking for each file name: {key: size}."""
+    out = {}
+    y, m = int(start[:4]), int(start[4:])
+    while f"{y}{m:02d}" <= end:
+        k = f"{y}{m:02d}-divvy-tripdata.zip"
+        r = requests.head(BASE + k, timeout=30)
+        if r.status_code == 200:
+            out[k] = int(r.headers["Content-Length"])
+        m += 1
+        if m == 13: y, m = y + 1, 1
+    return out
 
 def ok_zip(p):
     """True if the zip opens and every member passes its CRC check."""
@@ -58,8 +72,8 @@ def get(k, size):
     return "FAILED"
 
 if __name__ == "__main__":
-    L = listed()
-    allk = dict(L)
+    L = listed(); P = probe()
+    allk = {**L, **P}
     manifest = []
     def job(k):
         st = get(k, allk[k])
