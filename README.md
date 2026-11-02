@@ -18,6 +18,13 @@ Guiding question: *will you take a Divvy today?*
 4. **Who stays home (sidebar).** Does bad weather cut some riders' trips more than others: casual riders versus
    members, women versus men, older versus younger members? Gender and age are only published for members up to 2019.
 
+## Proposed additional datasets
+| Dataset | What we use it for | Access | Size, format |
+|---|---|---|---|
+| Open-Meteo archive, Loop grid point | Hourly temperature, rain, snow and wind. Wind direction and a trip's bearing give its headwind (RQ2); weather bins for RQ3 and RQ4. | free API | hourly, 2013–2026, JSON |
+| IEM 1-minute rain gauges, Midway and O'Hare | Measured rain, minute by minute. The reanalysis smooths rain over hours and about 25 km, too coarse to time a storm (RQ1). | free download | one CSV per station and month (300 MB) |
+| Chicago ride-hail trips (TNP) | Uber and Lyft trips, to see whether riders lost to rain take cars (RQ1). The portal counts them per 15 minutes for us. | Data Portal, Socrata API | counts per 15 minutes, 2 MB |
+
 ## Organisation within the team
 TODO: names and roles. Internal milestones: data and notebook frozen 22 Nov; figures 29 Nov; story draft 6 Dec.
 
