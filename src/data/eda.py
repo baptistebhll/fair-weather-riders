@@ -118,6 +118,15 @@ def daily_trips(start="2013-06-27", end="2026-09-01") -> pd.DataFrame:
     return d.reset_index()
 
 
+def rideable_shares_by_month(c=None) -> pd.DataFrame:
+    """Monthly share of trips by rideable type (post-2020); docked_bike after Dec 2020 is a classic bike."""
+    h = divvy.hourly_counts()
+    h = h[h.era == "post2020"].copy()
+    h["month"] = h.hour.dt.to_period("M").dt.to_timestamp()
+    t = h.pivot_table(index="month", columns="rideable_type", values="trips", aggfunc="sum", fill_value=0)
+    return t.div(t.sum(axis=1), axis=0)
+
+
 def zero_trip_days(daily: pd.DataFrame, threshold: int = 50) -> pd.DataFrame:
     """Days with almost no trips: closures (polar vortex, 2020 unrest) or data loss, not low demand."""
     return daily[daily.trips < threshold][["date", "trips", "member", "casual"]]
@@ -136,6 +145,15 @@ def station_summary() -> pd.DataFrame:
             .agg(stations=("station_key", "size"), trips_started=("n_trips_start", "sum"),
                  public_racks=("is_public_rack", "sum"), test=("is_test", "sum"))
             .sort_values("trips_started", ascending=False))
+
+
+def coordinate_precision(c=None, year: int = 2024) -> pd.DataFrame:
+    """Dockless e-bike ends carry GPS rounded to 2 decimals (~1 km); station ends carry full coordinates."""
+    c = c or divvy.con()
+    return c.sql(f"""
+        SELECT rideable_type, end_station_id IS NULL AS dockless_end, count(*) AS trips,
+               avg((round(end_lat, 2) = end_lat AND round(end_lng, 2) = end_lng)::DOUBLE) AS share_2_decimals
+        FROM trips WHERE year = {year} AND end_lat IS NOT NULL GROUP BY ALL ORDER BY ALL""").df()
 
 
 def lost_records_2015(c=None) -> pd.DataFrame:
