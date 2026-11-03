@@ -98,3 +98,40 @@ def duration_hist(c=None, bins_min=np.arange(0, 121, 1)) -> pd.DataFrame:
     df = df[df.m < bins_min.max()]
     p = df.pivot_table(index="m", columns="era", values="n", fill_value=0)
     return p / p.sum()
+
+
+# ------------------------------------------------------------------------------------------------ time series
+
+
+def daily_trips(start="2013-06-27", end="2026-09-01") -> pd.DataFrame:
+    """Trips per local calendar day, by rider and by bike class (from hourly_counts, which covers every trip)."""
+    h = divvy.hourly_counts()
+    h = h[(h.hour >= start) & (h.hour < end)]
+    h["date"] = h.hour.dt.normalize()
+    h["bike"] = np.where(h.rideable_type.isin(["electric_bike", "electric_scooter"]), "electric", "classic")
+    d = h.pivot_table(index="date", columns="rider", values="trips", aggfunc="sum", fill_value=0)
+    d["electric"] = h[h.bike == "electric"].groupby("date").trips.sum()
+    d = d.reindex(pd.date_range(start, pd.Timestamp(end) - pd.Timedelta(days=1), freq="D"), fill_value=0)
+    d.index.name = "date"
+    d = d.fillna(0)
+    d["trips"] = d[["member", "casual"]].sum(axis=1)
+    return d.reset_index()
+
+
+def zero_trip_days(daily: pd.DataFrame, threshold: int = 50) -> pd.DataFrame:
+    """Days with almost no trips: closures (polar vortex, 2020 unrest) or data loss, not low demand."""
+    return daily[daily.trips < threshold][["date", "trips", "member", "casual"]]
+
+
+# ------------------------------------------------------------------------------------------------ stations
+
+
+def lost_records_2015(c=None) -> pd.DataFrame:
+    """Pre-2020 trip ids are sequential, so gaps reveal unpublished trips: early Dec 2015 lost most of its records."""
+    c = c or divvy.con()
+    return c.sql("""
+        WITH t AS (SELECT CAST(started_at AS DATE) AS day, TRY_CAST(trip_id AS BIGINT) AS id
+                   FROM trips WHERE started_at >= TIMESTAMP '2015-11-28' AND started_at < TIMESTAMP '2015-12-10')
+        SELECT day, count(*) AS published, max(id) - min(id) + 1 AS ids_issued,
+               round(1 - count(*) / (max(id) - min(id) + 1), 3) AS share_missing
+        FROM t GROUP BY day ORDER BY day""").df()
