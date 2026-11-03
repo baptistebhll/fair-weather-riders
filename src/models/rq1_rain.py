@@ -1,7 +1,7 @@
-"""RQ1, rain: Divvy trips around rain onsets. The design and its formulas are in results.ipynb, 7.1.
+"""RQ1, rain: Divvy and ride-hail trips around rain onsets. The design and its formulas are in results.ipynb, 7.1.
 
-Event study on the 1-minute rain onsets (src/data/rain_1min.py), Divvy alone in 5-min bins. A bin is "clean" if no
-gauge is wet within +-3 h.
+Two event studies on the 1-minute rain onsets (src/data/rain_1min.py): Divvy alone (5-min bins) and Divvy vs
+city-wide ride-hail (15-min bins, the portal's time resolution). A bin is "clean" if no gauge is wet within +-3 h.
 
 Run from the repository root:  python -m src.models.rq1_rain        (~10 s once the onsets exist; data/processed/rq1_rain/)
 """
@@ -14,12 +14,14 @@ import numpy as np
 import pandas as pd
 from pandas.tseries.holiday import USFederalHolidayCalendar
 
-from src.data import divvy, rain_1min
+from src.data import divvy, portal_tnp, rain_1min
 from src.utils import paths
 
 HOL = USFederalHolidayCalendar().holidays("2013-01-01", "2025-12-31")
 YEARS_A = (2014, 2015, 2016, 2017, 2018, 2019, 2021, 2022)      # Divvy-only event study (2020 left out)
+YEARS_B = (2019, 2021, 2022, 2023, 2024)                         # years with some ride-hail counts
 BIKES = "(rideable_type IS NULL OR rideable_type IN ('classic_bike', 'docked_bike', 'electric_bike'))"
+PLACEBO = "placebo (dry, +-7 d)"
 
 
 def out() -> Path:
@@ -142,6 +144,81 @@ def storm_stats(P: pd.DataFrame, a: float = 60, b: float = 120) -> pd.DataFrame:
                               q25_pct=v.quantile(0.25), q75_pct=v.quantile(0.75))])
 
 
+# ------------------------------------------------------------------------------------------------- Divvy vs ride-hail
+MODES = ["divvy", "rh"]
+WINDOWS_B = [("[-120,-30)", -8, -2), ("[-30,0)", -2, 0), ("onset bin", 0, 1), ("+15", 1, 2), ("+30-45", 2, 4),
+             ("+60-105", 4, 8), ("+120-225", 8, 16)]                    # (label, lo, hi) in 15-min steps, lo <= j < hi
+
+
+def panel15(rh: pd.Series, divvy15: pd.Series, wet: pd.Series) -> pd.DataFrame:
+    """15-min panel on every day with ride-hail counts. has_rh marks bins present in the ride-hail pull."""
+    idx = day_bins(sorted(set(rh.index.normalize())), "15min")
+    P = pd.DataFrame({"divvy": divvy15.reindex(idx, fill_value=0), "rh": rh.reindex(idx)}, index=idx)
+    P["has_rh"] = P.rh.notna()
+    P["rh"] = P.rh.fillna(0)
+    return add_expected(P, MODES, wet, "15min")
+
+
+def event_bins15(P: pd.DataFrame, on: pd.DataFrame) -> pd.DataFrame:
+    """Per onset, bins j = -10..+20 around the onset bin, y normalised by its j in [-8, -3] mean."""
+    rows = []
+    for t in on.t:
+        t0 = t.round("15min")
+        if t0 not in P.index:
+            continue
+        w = P.loc[t0 - pd.Timedelta("150min"): t0 + pd.Timedelta("300min"),
+                  [f"y_{m}" for m in MODES] + [f"e_{m}" for m in MODES]].copy()
+        w["j"] = ((w.index - t0) / pd.Timedelta("15min")).astype(int)
+        pre = w[(w.j >= -8) & (w.j <= -3)]
+        for m in MODES:
+            w[f"y_{m}"] -= pre[f"y_{m}"].mean()
+        w["event"], w["date"] = t, t.normalize()
+        rows.append(w.reset_index(drop=True))
+    return pd.concat(rows, ignore_index=True)
+
+
+def placebo_onsets(on: pd.DataFrame, P: pd.DataFrame, wet: pd.Series) -> pd.DataFrame:
+    """Same clock time 7 days before and after each onset, kept if no wet minute in [-150, +300] min and every
+    ride-hail bin of the window was pulled."""
+    pl = pd.concat([on.assign(t=on.t - pd.Timedelta("7D")), on.assign(t=on.t + pd.Timedelta("7D"))])
+    keep = []
+    for t in pl.t:
+        w = P.loc[t.round("15min") - pd.Timedelta("150min"): t.round("15min") + pd.Timedelta("300min")]
+        r = wet.loc[t - pd.Timedelta("150min"): t + pd.Timedelta("300min")]
+        keep.append(len(w) == 31 and w.has_rh.all() and len(r) > 0 and r.fillna(0).max() == 0)
+    return pl[keep].reset_index(drop=True)
+
+
+def windows15(groups: dict, rng) -> pd.DataFrame:
+    """Divvy and ride-hail effects in each window of WINDOWS_B, for each group of onsets (rain, placebo)."""
+    return pd.concat([effects(sel, f"y_{m}", WINDOWS_B, rng, "j").assign(group=grp, outcome=m)
+                      for grp, sel in groups.items() for m in MODES], ignore_index=True)
+
+
+def curves15(B: pd.DataFrame, rng) -> pd.DataFrame:
+    """Divvy and ride-hail effects in every 15-min bin from -150 to +300 min (the curves of the figure)."""
+    js = sorted(B.j.unique())
+    C = pd.concat([effects(B, f"y_{m}", [(j, j, j + 1) for j in js], rng, "j").assign(outcome=m) for m in MODES],
+                  ignore_index=True).rename(columns={"window": "j"})
+    return C.assign(min=15 * C.j)
+
+
+def ledger15(B: pd.DataFrame, W: pd.DataFrame) -> pd.DataFrame:
+    """Trips per 15 min lost (Divvy) and gained (ride-hail) per window, from expected levels x window effects."""
+    rows = []
+    for lab, a, b in WINDOWS_B:
+        g = B[(B.j >= a) & (B.j < b)]
+        r = {"window": lab}
+        for m in MODES:
+            w = W[(W.group == "all") & (W.outcome == m) & (W.window == lab)].iloc[0]
+            r[f"{m}_exp_per_15min"] = g[f"e_{m}"].mean()
+            for k in ["pct", "lo", "hi"]:
+                r[f"{m}_delta_{k}"] = g[f"e_{m}"].mean() * w[k] / 100
+        r["rh_gain_per_divvy_loss"] = -r["rh_delta_pct"] / r["divvy_delta_pct"] if r["divvy_delta_pct"] < 0 else np.nan
+        rows.append(r)
+    return pd.DataFrame(rows)
+
+
 # ------------------------------------------------------------------------------------------------- run
 def load_wet() -> pd.Series:
     """City wet-minute series (builds the minute table and the onsets first if they are missing)."""
@@ -162,14 +239,32 @@ def divvy_only(c, wet, o):
     print(f"Divvy only: {P.event.nunique()} onsets")
 
 
+def divvy_vs_ridehail(c, wet, o):
+    """Run the 15-min Divvy vs ride-hail design and its dry placebo, and write its tables."""
+    rng = np.random.default_rng(11)
+    P = panel15(portal_tnp.load_city15(), divvy_counts(c, YEARS_B, 15), wet)
+    on = rain_1min.load_onsets(YEARS_B)
+    on = on[on.t.dt.normalize().isin(set(P.day))].reset_index(drop=True)
+    B = event_bins15(P, on)
+    pl = placebo_onsets(on, P, wet)
+    print(f"Divvy vs ride-hail: {B.event.nunique()} onsets, {len(pl)} dry placebo onsets")
+    W = windows15({"all": B, PLACEBO: event_bins15(P, pl)}, rng)
+    W.to_csv(o / "es15_windows.csv", index=False)
+    curves15(B, rng).to_csv(o / "es15_curves.csv", index=False)
+    ledger15(B, W).to_csv(o / "es15_ledger.csv", index=False)
+
+
 def main():
-    """Build the onsets if needed and run the Divvy-only design."""
+    """Build the onsets if needed, run both designs and print their windows."""
     t0 = time.time()
     o = out()
     wet = load_wet()
     c = divvy.con(memory_limit="4GB", threads=3, fresh=True)
     divvy_only(c, wet, o)
+    divvy_vs_ridehail(c, wet, o)
+    pd.set_option("display.width", 160)
     print(pd.read_csv(o / "es_divvy_windows.csv").round(1).to_string(index=False))
+    print(pd.read_csv(o / "es15_windows.csv").round(1).to_string(index=False))
     print(f"{time.time() - t0:.0f} s")
 
 
