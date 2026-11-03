@@ -1,0 +1,100 @@
+"""Profiling, quality checks and descriptive tables for the notebook (sections 2-6).
+
+Every function runs a DuckDB query over the full harmonised trip table or reads one of the small derived
+tables, and returns a pandas DataFrame. Nothing here changes the data.
+"""
+from __future__ import annotations
+
+import glob
+import os
+import time
+
+import numpy as np
+import pandas as pd
+
+from src.data import divvy
+
+# ------------------------------------------------------------------------------------------------ size and format
+
+
+def _size_mb(pattern: str) -> float:
+    files = [f for f in glob.glob(pattern, recursive=True) if os.path.isfile(f)]
+    return sum(os.path.getsize(f) for f in files) / 1e6
+
+
+def _rows(pattern: str, c) -> int | None:
+    files = [f for f in glob.glob(pattern, recursive=True) if os.path.isfile(f)]
+    if not files:
+        return None
+    if files[0].endswith(".parquet"):
+        return int(c.sql(f"SELECT count(*) FROM read_parquet({files!r})").fetchone()[0])
+    if files[0].endswith(".csv"):
+        return int(c.sql(f"SELECT count(*) FROM read_csv({files!r}, union_by_name=true)").fetchone()[0])
+    return None
+
+
+def inventory(datasets: list[dict]) -> pd.DataFrame:
+    """Rows and size on disk for each dataset: dicts with name, pattern (glob), format, source, used_for."""
+    c = divvy.duck()
+    out = []
+    for d in datasets:
+        n_files = len([f for f in glob.glob(d["pattern"], recursive=True) if os.path.isfile(f)])
+        out.append(dict(dataset=d["name"], source=d.get("source", ""), format=d.get("format", ""),
+                        files=n_files, rows=_rows(d["pattern"], c) if d.get("count", True) else None,
+                        size_mb=round(_size_mb(d["pattern"]), 1), used_for=d.get("used_for", "")))
+    df = pd.DataFrame(out)
+    df["rows"] = df["rows"].astype("Int64")
+    return df
+
+
+def timed(sql: str, c=None):
+    """Run a query and return (result DataFrame, seconds)."""
+    c = c or divvy.con()
+    t0 = time.time()
+    df = c.sql(sql).df()
+    return df, time.time() - t0
+
+
+def schema(c=None) -> pd.DataFrame:
+    """Column names and types of the harmonised trip table."""
+    c = c or divvy.con()
+    return c.sql("DESCRIBE SELECT * FROM trips").df()[["column_name", "column_type"]]
+
+
+# ------------------------------------------------------------------------------------------------ missing values
+
+
+def null_shares(c=None) -> pd.DataFrame:
+    """Share of missing values per column, separately for the two eras (pre-2020 and post-2020 schemas)."""
+    c = c or divvy.con()
+    cols = [r[0] for r in c.sql("DESCRIBE SELECT * FROM trips").fetchall() if r[0] not in ("era", "year", "month")]
+    q = ", ".join(f'avg(("{x}" IS NULL)::DOUBLE) AS "{x}"' for x in cols)
+    df = c.sql(f"SELECT era, count(*) AS n_trips, {q} FROM trips GROUP BY era ORDER BY era DESC").df()
+    return df.set_index("era").T
+
+
+# ------------------------------------------------------------------------------------------------ durations
+
+
+def duration_quality(c=None) -> pd.DataFrame:
+    """Per year: trips, censoring and odd durations. Pre-2020 durations use the published seconds field."""
+    c = c or divvy.con()
+    return c.sql("""
+        WITH t AS (SELECT year, era, CASE WHEN era='pre2020' THEN duration_s_reported ELSE duration_s END AS d FROM trips)
+        SELECT year, count(*) AS trips,
+               count(*) FILTER (d <= 0) AS non_positive, count(*) FILTER (d > 0 AND d < 60) AS under_60s,
+               count(*) FILTER (d > 86400) AS over_24h,
+               round(median(d) / 60, 1) AS median_min, round(quantile_cont(d, 0.99) / 60, 1) AS p99_min
+        FROM t GROUP BY year ORDER BY year""").df()
+
+
+def duration_hist(c=None, bins_min=np.arange(0, 121, 1)) -> pd.DataFrame:
+    """Histogram of ride time (minutes, 0-120) by era, after the 60 s - 24 h filter."""
+    c = c or divvy.con()
+    df = c.sql("""
+        SELECT era, floor(CASE WHEN era='pre2020' THEN duration_s_reported ELSE duration_s END / 60) AS m, count(*) n
+        FROM trips WHERE CASE WHEN era='pre2020' THEN duration_s_reported ELSE duration_s END BETWEEN 60 AND 86400
+        GROUP BY ALL""").df()
+    df = df[df.m < bins_min.max()]
+    p = df.pivot_table(index="m", columns="era", values="n", fill_value=0)
+    return p / p.sum()
