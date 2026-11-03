@@ -43,6 +43,16 @@ def con(memory_limit: str = "4GB", threads: int = 4, fresh: bool = False) -> duc
     return c
 
 
+# Station keys are stable across the three station-ID schemes; join through the crosswalk.
+STATION_KEY_JOIN = """
+    LEFT JOIN station_ids s ON s.id_scheme = t.id_scheme
+         AND s.station_id IS NOT DISTINCT FROM t.start_station_id
+         AND s.station_name IS NOT DISTINCT FROM t.start_station_name
+    LEFT JOIN station_ids e ON e.id_scheme = t.id_scheme
+         AND e.station_id IS NOT DISTINCT FROM t.end_station_id
+         AND e.station_name IS NOT DISTINCT FROM t.end_station_name"""
+
+
 def _small(name: str) -> pd.DataFrame:
     """One of the small derived tables in data/processed/divvy/."""
     return pd.read_parquet(paths.DIVVY / f"{name}.parquet")
