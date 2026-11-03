@@ -126,6 +126,18 @@ def zero_trip_days(daily: pd.DataFrame, threshold: int = 50) -> pd.DataFrame:
 # ------------------------------------------------------------------------------------------------ stations
 
 
+def station_summary() -> pd.DataFrame:
+    """How the canonical stations span the three station-ID schemes."""
+    st = divvy.stations()
+    span = (st.legacy_ids.str.len().gt(0).map({True: "legacy", False: ""}) + " "
+            + st.v2_ids.str.len().gt(0).map({True: "v2", False: ""}) + " "
+            + st.chi_ids.str.len().gt(0).map({True: "chi", False: ""})).str.split().str.join(" + ")
+    return (st.assign(schemes=span).groupby("schemes")
+            .agg(stations=("station_key", "size"), trips_started=("n_trips_start", "sum"),
+                 public_racks=("is_public_rack", "sum"), test=("is_test", "sum"))
+            .sort_values("trips_started", ascending=False))
+
+
 def lost_records_2015(c=None) -> pd.DataFrame:
     """Pre-2020 trip ids are sequential, so gaps reveal unpublished trips: early Dec 2015 lost most of its records."""
     c = c or divvy.con()
