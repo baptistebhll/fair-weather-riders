@@ -29,7 +29,7 @@ GROUPS = [("classic", "member", 2013), ("classic", "casual", 2013),       # (bik
           ("ebike", "member", 2020), ("ebike", "casual", 2020)]
 MIN_TRIPS = 20_000                                                         # skip thinner year x group cells
 
-SPECS = {"main": ["head"]}
+SPECS = {"main": ["head"], "placebo": ["head_p"]}
 
 # ------------------------------------------------------------------------------------------------- sample
 SAMPLE_SQL = """month BETWEEN 4 AND 10 AND hour(started_at) BETWEEN 6 AND 22
@@ -71,12 +71,14 @@ def build_s2s(c, out=S2S) -> pd.DataFrame:
 
 # ------------------------------------------------------------------------------------------------- ride time
 def load_trips(c, year: int, bike: str, rider: str, s2s=S2S, weather=ERA5) -> pd.DataFrame:
-    """One year x bike x rider of the trip table with the headwind of the start hour (head)."""
+    """One year x bike x rider of the trip table with the headwind of the start hour (head) and of the same hour one
+    week later (head_p, placebo). Trips without a placebo hour (last week of the weather table) drop out."""
     return c.sql(f"""
     WITH w AS (SELECT time_local hr, wind_speed_10m ws, wind_direction_10m wd FROM '{weather}')
     SELECT t.skey, t.ekey, epoch(date_trunc('hour', t.started_at))::BIGINT hr, ln(t.dur_s) ld,
-           w.ws * cos(radians(t.bear - w.wd)) head
+           w.ws * cos(radians(t.bear - w.wd)) head, p.ws * cos(radians(t.bear - p.wd)) head_p
     FROM '{s2s}' t JOIN w ON w.hr = date_trunc('hour', t.started_at)
+    JOIN w p ON p.hr = date_trunc('hour', t.started_at) + INTERVAL 7 DAY
     WHERE t.year = {year} AND t.bike = '{bike}' AND t.rider = '{rider}'""").df()
 
 
