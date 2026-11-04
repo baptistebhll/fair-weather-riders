@@ -24,3 +24,11 @@ its station. Section 4 of the notebook describes the cleaning.
 python -m src.data.weather_loop     # hourly weather at the Loop: ERA5 and Open-Meteo's default series
 python -m src.data.trip_tables      # trips since July 2020 with station distance and bearing
 ```
+
+## Extra data for RQ1
+- One-minute rain gauges at Midway and O'Hare (Iowa Environmental Mesonet), March to November of 2014–19 and
+  2021–24: `python -m src.data.rain_1min pull MDW 2019` for one station and year, then
+  `python -m src.data.rain_1min build` for the rain onsets.
+- City-wide ride-hail counts per 15 minutes from the Chicago Data Portal. The portal counts the trips for us, so we
+  only download the counts: `python -m src.data.portal_tnp tnp15 m6dm-c72p 2019 4-10`
+  (3–10 min per month). `python -m src.data.portal_tnp rounding` runs the timestamp check of notebook section 6.1.
