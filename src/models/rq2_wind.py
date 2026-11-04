@@ -1,7 +1,8 @@
 """RQ2, wind: how much a head- or tailwind changes a Divvy ride. The design and its formulas are in results.ipynb, 7.2.
 
 Ride time: log duration on the headwind component, with fixed effects for the directed station pair and the date-hour,
-one regression per year x bike x rider (SE clustered by date), pooled over years by inverse variance.
+one regression per year x bike x rider (SE clustered by date), pooled over years by inverse variance. Variants: the
+wind of the same hour one week later (placebo) and 1 m/s bins of the headwind (shape).
 
 Run from the repository root:  python -m src.models.rq2_wind [--rebuild]   (~5 min, outputs in data/processed/rq2_wind/)
 """
@@ -29,7 +30,8 @@ GROUPS = [("classic", "member", 2013), ("classic", "casual", 2013),       # (bik
           ("ebike", "member", 2020), ("ebike", "casual", 2020)]
 MIN_TRIPS = 20_000                                                         # skip thinner year x group cells
 
-SPECS = {"main": ["head"], "placebo": ["head_p"]}
+HEAD_BINS = [k for k in range(-9, 10) if k != 0]
+SPECS = {"main": ["head"], "placebo": ["head_p"], "bins": [f"b{k}" for k in HEAD_BINS]}
 
 # ------------------------------------------------------------------------------------------------- sample
 SAMPLE_SQL = """month BETWEEN 4 AND 10 AND hour(started_at) BETWEEN 6 AND 22
@@ -80,6 +82,14 @@ def load_trips(c, year: int, bike: str, rider: str, s2s=S2S, weather=ERA5) -> pd
     FROM '{s2s}' t JOIN w ON w.hr = date_trunc('hour', t.started_at)
     JOIN w p ON p.hr = date_trunc('hour', t.started_at) + INTERVAL 7 DAY
     WHERE t.year = {year} AND t.bike = '{bike}' AND t.rider = '{rider}'""").df()
+
+
+def add_bins(d: pd.DataFrame) -> pd.DataFrame:
+    """Indicators of head rounded to the nearest m/s (clipped to -9..9), in place."""
+    k = np.clip(np.round(d["head"].to_numpy()), -9, 9)
+    for b in HEAD_BINS:
+        d[f"b{b}"] = (k == b).astype(float)
+    return d
 
 
 def within_route(d: pd.DataFrame, cols, maxit: int = 80, tol: float = 1e-6):
@@ -158,13 +168,13 @@ def step_ride_time():
             d = load_trips(c, y, bike, rider)
             if len(d) < MIN_TRIPS:
                 continue
-            res = fit_slowdown(d)
+            res = fit_slowdown(add_bins(d))
             fits += [dict(r, bike=bike, rider=rider, year=y) for r in res]
             log(f"ride time {bike} {rider} {y}: n={res[0]['n']:,}, {100 * res[0]['b'][0]:.3f}% per m/s")
     by_year_table(fits).to_csv(paths.out(2) / "slowdown_by_year.csv", index=False)
     pooled = pool_fits(fits)
     pooled.to_csv(paths.out(2) / "slowdown_pooled.csv", index=False)
-    print(pooled.round(3).to_string())
+    print(pooled.query("spec!='bins'").round(3).to_string())
 
 
 def main(rebuild: bool = False):
