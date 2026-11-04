@@ -18,3 +18,9 @@ python -m src.data.divvy_build.stations
 
 This gives one trip table (`processed/divvy/trips/`), a station table, and a table that maps every old station ID to
 its station. Section 4 of the notebook describes the cleaning.
+
+## Weather and the shared trip table
+```
+python -m src.data.weather_loop     # hourly weather at the Loop: ERA5 and Open-Meteo's default series
+python -m src.data.trip_tables      # trips since July 2020 with station distance and bearing
+```
