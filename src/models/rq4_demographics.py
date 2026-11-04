@@ -2,7 +2,8 @@
 
 Divvy publishes three rider fields: member or casual (every year), and gender and birth year (members, July 2013 to
 2019). For each split, the daily share of one group (women; members aged 45 and over; casual riders) on bins of the
-day's weather, with year x month and day-type fixed effects, weighted by trips, SE clustered by week.
+day's weather, with year x month and day-type fixed effects, weighted by trips, SE clustered by week. Placebo: the
+weather one week later.
 
 Run from the repository root:  python -m src.models.rq4_demographics   (~10 s, output in data/processed/rq4_demographics/)
 """
@@ -30,10 +31,12 @@ FROM trips GROUP BY 1"""
 
 
 def panel() -> pd.DataFrame:
-    """One row per day: trips of each group and population, and the day's weather."""
+    """One row per day: trips of each group and population, the day's weather and next week's."""
     g = divvy.con().sql(COUNTS).df()
     g["date"] = pd.to_datetime(g.date)
-    return eda.daily_panel("era5")[["date", "year", "month", "weekend"] + WEATHER].merge(g, on="date")
+    d = eda.daily_panel("era5")[["date", "year", "month", "weekend"] + WEATHER].merge(g, on="date")
+    nxt = d[["date"] + WEATHER].assign(date=d.date - pd.Timedelta(days=7))
+    return d.merge(nxt, on="date", suffixes=("", "_p"))
 
 
 def feats(d: pd.DataFrame, sfx: str = "") -> pd.DataFrame:
@@ -46,21 +49,22 @@ def feats(d: pd.DataFrame, sfx: str = "") -> pd.DataFrame:
 
 
 def fit(d: pd.DataFrame) -> pd.DataFrame:
-    """Per group: change in its share (pp) vs a dry 20-25 C day in the same month and day type. Days with fewer than 50
-    trips in the population (closures) are left out."""
+    """Per group: change in its share (pp) vs a dry 20-25 C day in the same month and day type, for the actual and the
+    placebo weather. Days with fewer than 50 trips in the population (closures) are left out."""
     rows = []
     for group, (num, den) in GROUPS.items():
         s = d[d[den] >= 50].reset_index(drop=True)
         share, w = 100 * s[num] / s[den], s[den].to_numpy(float)
         fe = [pd.factorize(s.year * 100 + s.month)[0], s.weekend.astype(int).to_numpy()]
         cl = pd.factorize(s.date.dt.strftime("%G-%V"))[0]
-        X = feats(s)
-        X = X.loc[:, X.sum() > 0]
-        M = demean(np.column_stack([share, X]), fe, w)
-        b, V = ols_cluster(M[:, 0], M[:, 1:], cl, w)
-        se = np.sqrt(np.diag(V))
-        rows += [dict(group=group, term=t, pp=b[i], lo=b[i] - 1.96 * se[i], hi=b[i] + 1.96 * se[i],
-                      days=len(s), mean_share=100 * s[num].sum() / s[den].sum()) for i, t in enumerate(X.columns)]
+        for sfx, tag in [("", "actual"), ("_p", "placebo (next week)")]:
+            X = feats(s, sfx)
+            X = X.loc[:, X.sum() > 0]
+            M = demean(np.column_stack([share, X]), fe, w)
+            b, V = ols_cluster(M[:, 0], M[:, 1:], cl, w)
+            se = np.sqrt(np.diag(V))
+            rows += [dict(group=group, weather=tag, term=t, pp=b[i], lo=b[i] - 1.96 * se[i], hi=b[i] + 1.96 * se[i],
+                          days=len(s), mean_share=100 * s[num].sum() / s[den].sum()) for i, t in enumerate(X.columns)]
     return pd.DataFrame(rows)
 
 
