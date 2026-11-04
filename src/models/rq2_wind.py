@@ -139,6 +139,60 @@ def pool_fits(fits: list[dict]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def summary_table(pooled: pd.DataFrame) -> pd.DataFrame:
+    """The headline numbers in one small table: ride-time slopes and the placebo, pooled over years."""
+    p = pooled.query("spec=='main' or (spec=='placebo' and bike=='classic')")
+    p = p.sort_values(["spec", "bike", "rider"], ascending=[True, True, False])
+    return pd.DataFrame(dict(quantity=np.where(p.spec == "main", "ride time, % per m/s of headwind",
+                                               "ride time, placebo (next week's wind)"),
+                             group=p.bike + ", " + p.rider, estimate=p.pct_per_unit, lo95=p.lo95,
+                             hi95=p.hi95)).round(3).reset_index(drop=True)
+
+
+# ------------------------------------------------------------------------------------------------- figures
+SHOWN = [(("classic", "member"), "blue", "classic bike, members"),
+         (("classic", "casual"), "aqua", "classic bike, casual riders"),
+         (("ebike", "member"), "orange", "e-bike, members")]
+
+
+def plot_symmetry(pooled: pd.DataFrame, ax=None):
+    """Ride-time change by 1 m/s bin of wind along the trip (pooled over years), with the placebo slope."""
+    import matplotlib.pyplot as plt
+    from src.utils.plots import PAL
+    ax = ax or plt.subplots(figsize=(6.5, 4.2))[1]
+    for (bike, rider), col, lab in SHOWN:
+        b = pooled.query(f"spec=='bins' and bike=='{bike}' and rider=='{rider}'").copy()
+        b["x"] = b.term.str[1:].astype(int)
+        b = pd.concat([b, pd.DataFrame([dict(x=0, pct_per_unit=0.0, lo95=0.0, hi95=0.0)])]).sort_values("x")
+        b = b[b.x.abs() <= 8]
+        ax.fill_between(b.x, b.lo95, b.hi95, color=PAL[col], alpha=0.18, lw=0)
+        ax.plot(b.x, b.pct_per_unit, "-o", color=PAL[col], ms=3.5, lw=1.8, label=lab)
+    pp = pooled.query("spec=='placebo' and bike=='classic' and rider=='member'").iloc[0]
+    xs = np.arange(-8, 9)
+    ax.plot(xs, pp.pct_per_unit * xs, ":", color=PAL["gray"], lw=1.6, label="placebo: next week's wind (members)")
+    ax.axhline(0, color=PAL["ink2"], lw=0.6)
+    ax.axvline(0, color=PAL["ink2"], lw=0.6)
+    ax.set(xlabel="wind along the trip (m/s)   <- tailwind | headwind ->", ylabel="change in ride time (%)",
+           ylim=(-5, 5.5), xlim=(-8.5, 8.5), title="Ride time vs wind, same route, same hour")
+    ax.legend(fontsize=7.5, loc="upper left")
+    return ax
+
+
+def plot_by_year(by_year: pd.DataFrame, ax=None):
+    """Main slope by year with 95% CIs."""
+    import matplotlib.pyplot as plt
+    from src.utils.plots import PAL
+    ax = ax or plt.subplots(figsize=(5, 3.5))[1]
+    for (bike, rider), col, lab in SHOWN:
+        q = by_year.query(f"spec=='main' and bike=='{bike}' and rider=='{rider}'")
+        ax.errorbar(q.year, q.pct_per_unit, yerr=1.96 * q.se, fmt="-o", color=PAL[col], ms=3, lw=1.2, capsize=0,
+                    label=lab)
+    ax.set(ylim=(0, 0.6), ylabel="% longer ride per m/s of headwind", title="Slope by year",
+           xticks=[2013, 2016, 2019, 2022, 2025])
+    ax.legend(fontsize=7.5)
+    return ax
+
+
 # ------------------------------------------------------------------------------------------------- run
 T0 = time.time()
 
