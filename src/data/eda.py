@@ -132,6 +132,52 @@ def zero_trip_days(daily: pd.DataFrame, threshold: int = 50) -> pd.DataFrame:
     return daily[daily.trips < threshold][["date", "trips", "member", "casual"]]
 
 
+# ------------------------------------------------------------------------------------------------ weather
+
+
+def daily_weather(model: str = "era5") -> pd.DataFrame:
+    """Daily weather at the Loop grid point: daytime (06-21 h) mean temperature and wind, precipitation total,
+    wet daytime hours (>= 0.1 mm), snowfall total."""
+    from src.data import weather_loop
+    w = weather_loop.load(model)
+    w["date"] = w.time_local.dt.normalize()
+    w["day"] = w.time_local.dt.hour.between(6, 21)
+    day = w[w.day].groupby("date").agg(temp=("temperature_2m", "mean"), wind=("wind_speed_10m", "mean"),
+                                        wet_hours=("precipitation", lambda s: (s >= 0.1).sum()),
+                                        gust=("wind_gusts_10m", "max"))
+    tot = w.groupby("date").agg(precip=("precipitation", "sum"), snow=("snowfall", "sum"))
+    return day.join(tot).reset_index()
+
+
+def daily_panel(model: str = "era5") -> pd.DataFrame:
+    """Daily trips joined to daily weather and the calendar (one row per day, 2013-06-27 .. 2026-08-31)."""
+    from pandas.tseries.holiday import USFederalHolidayCalendar
+    d = daily_trips().merge(daily_weather(model), on="date", how="left")
+    hol = USFederalHolidayCalendar().holidays(d.date.min(), d.date.max())
+    d["weekend"] = (d.date.dt.dayofweek >= 5) | d.date.isin(hol)
+    d["year"], d["month"] = d.date.dt.year, d.date.dt.month
+    d["log_trips"] = np.log(d.trips.clip(lower=1))
+    return d
+
+
+def weather_correlations(panel: pd.DataFrame, within: bool = True) -> pd.DataFrame:
+    """Pearson correlations between log daily trips and the weather variables.
+
+    within=False: raw correlations, dominated by the seasons (summer is warm, dry-ish and busy).
+    within=True:  every variable is first demeaned within year x month and within weekday/holiday type, so the
+                  correlation compares days of the same month and day type."""
+    from src.models.fixed_effects import demean
+    cols = ["log_trips", "temp", "precip", "wet_hours", "wind", "snow"]
+    d = panel.dropna(subset=cols)
+    d = d[d.trips >= 50]                 # closures are not demand
+    X = d[cols].to_numpy(float)
+    if within:
+        g1 = pd.factorize(d.year.astype(str) + "-" + d.month.astype(str))[0]
+        g2 = pd.factorize(d.date.dt.dayofweek.astype(str) + d.weekend.astype(str))[0]
+        X = demean(X, [g1, g2])
+    return pd.DataFrame(np.corrcoef(X.T), index=cols, columns=cols)
+
+
 # ------------------------------------------------------------------------------------------------ stations
 
 
