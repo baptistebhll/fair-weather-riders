@@ -110,3 +110,47 @@ def weather_distributions(w: pd.DataFrame):
     ax4.set_title("Wind from", pad=12)
     fig.tight_layout()
     return fig
+
+
+def trips_vs_weather(panel: pd.DataFrame):
+    """Daily trips against daytime temperature, coloured by rain; and against wind, net of the month."""
+    style()
+    d = panel[(panel.trips >= 50) & panel.temp.notna()]
+    fig, ax = plt.subplots(1, 2, figsize=(11, 3.4))
+    wet = d.wet_hours >= 3
+    ax[0].scatter(d.temp[~wet], d.trips[~wet] / 1e3, s=3, color=PAL["ink3"], alpha=.4, label="< 3 wet hours")
+    ax[0].scatter(d.temp[wet], d.trips[wet] / 1e3, s=3, color=PAL["blue"], alpha=.6, label="≥ 3 wet daytime hours")
+    ax[0].set_xlabel("daytime mean temperature (°C)")
+    ax[0].set_ylabel("trips that day (thousands)")
+    ax[0].legend(markerscale=4)
+    ax[0].set_title("Daily trips vs temperature")
+    r = d.log_trips - d.groupby(["year", "month", "weekend"]).log_trips.transform("mean")
+    bins = pd.cut(d.wind, np.arange(0, 11, 1))
+    g = r.groupby(bins, observed=True).agg(["mean", "sem", "size"])
+    g = g[g["size"] >= 20]
+    x = [i.mid for i in g.index]
+    ax[1].errorbar(x, 100 * g["mean"], yerr=196 * g["sem"], fmt="o-", color=PAL["aqua"], ms=4)
+    ax[1].axhline(0, color=PAL["ink3"], lw=.7)
+    ax[1].set_xlabel("daytime mean wind (m/s)")
+    ax[1].set_ylabel("trips vs same month & day type (%)")
+    ax[1].set_title("Daily trips vs wind, within month and day type")
+    fig.tight_layout()
+    return fig
+
+
+def correlation_heatmaps(raw: pd.DataFrame, within: pd.DataFrame):
+    """Raw and within-month daily correlations between trips and weather, side by side."""
+    style()
+    fig, axs = plt.subplots(1, 2, figsize=(10, 3.8))
+    for ax, m, t in [(axs[0], raw, "raw daily correlations"), (axs[1], within, "within year-month and day type")]:
+        im = ax.imshow(m.values, cmap="RdBu_r", vmin=-1, vmax=1)
+        ax.set_xticks(range(len(m)), m.columns, rotation=45, ha="right")
+        ax.set_yticks(range(len(m)), m.index)
+        ax.grid(False)
+        for i in range(len(m)):
+            for j in range(len(m)):
+                ax.text(j, i, f"{m.values[i, j]:.2f}", ha="center", va="center", fontsize=7,
+                        color="white" if abs(m.values[i, j]) > .5 else PAL["ink"])
+        ax.set_title(t)
+    fig.colorbar(im, ax=axs, shrink=.8)
+    return fig
