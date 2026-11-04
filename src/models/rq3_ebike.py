@@ -10,9 +10,12 @@ Run from the repository root:  python -m src.models.rq3_ebike       (~2 min, out
 """
 from __future__ import annotations
 
+import time
+
 import numpy as np
 import pandas as pd
 
+from src.models.fixed_effects import demean, ivw, ols_cluster
 from src.utils import paths
 
 YEARS = [2021, 2022, 2023, 2024, 2025, 2026]
@@ -23,6 +26,12 @@ HOURS = (6, 23)            # 06-23 h, so a cell's date is also its service day (
 TBINS = [-15, -10, -5, 0, 5, 10, 20, 25, 30]     # 5 C bins of hourly temperature, ref 15-20 C; -15 = below -10 C
 TERMS = ([f"t{b:+d}" for b in TBINS] + ["rain_0.1-0.5", "rain_0.5-2", "rain_2+", "wet_after", "snow",
                                          "wind_3-5", "wind_5-7", "wind_7+"])
+
+
+def connect():
+    """DuckDB connection with the memory and thread limits used for RQ3."""
+    from src.data import divvy
+    return divvy.duck(memory_limit="4GB", threads=3)
 
 
 # --------------------------------------------------------------------------------------------------- weather
@@ -51,3 +60,80 @@ def feats(df: pd.DataFrame) -> pd.DataFrame:
     F["wind_5-7"] = (ws >= 5) & (ws < 7)
     F["wind_7+"] = ws >= 7
     return pd.DataFrame({k: v.astype(float) for k, v in F.items()}, index=df.index)
+
+
+# --------------------------------------------------------------------------------------------------- choice model
+def cells_sql(src: str, year: int) -> str:
+    """Departure cells of one year: docking station k x date sd x hour hr x weekend x rider -> departures dep and
+    e-bike departures dep_e. src: a relation with the columns of trips_post2020."""
+    return f"""
+SELECT skey k, started_at::DATE sd, hour(started_at) hr, isodow(started_at) >= 6 wkend, rider,
+       count(*) dep, count(*) FILTER (WHERE bike = 'ebike') dep_e
+FROM {src}
+WHERE year = {int(year)} AND skey IS NOT NULL AND NOT s_rack AND bike IN ('classic', 'ebike')
+  AND hour(started_at) BETWEEN {HOURS[0]} AND {HOURS[1]}
+GROUP BY ALL"""
+
+
+def choice_cells(c, year: int) -> pd.DataFrame:
+    """Cells of one year with the weather of their hour (needs register_weather(c) first)."""
+    d = c.sql(f"""SELECT x.*, w.t, w.r, w.s, w.ws, w.rp3
+                  FROM ({cells_sql(f"read_parquet('{TRIPS}')", year)}) x
+                  JOIN wx w ON w.d = x.sd AND w.h = x.hr""").df()
+    d["mo"] = pd.to_datetime(d.sd).dt.month.to_numpy()
+    return d
+
+
+def fit_choice(d: pd.DataFrame, year: int) -> list[dict]:
+    """One weighted regression of the e-bike share on the weather bins per rider type; coefficients in pp."""
+    F = feats(d)
+    rows = []
+    for rider, s in d.groupby("rider"):
+        w = s.dep.to_numpy(float)
+        X = F.loc[s.index]
+        X = X.loc[:, (X.to_numpy() * w[:, None]).sum(0) > 0]          # bins that never occur in that year
+        fe = s.groupby(["k", "hr", "wkend"], sort=False, observed=True).ngroup().to_numpy()
+        M = demean(np.column_stack([(s.dep_e / s.dep).to_numpy(float), X.to_numpy()]), [fe, s.mo.to_numpy()], w)
+        b, V = ols_cluster(M[:, 0], M[:, 1:], pd.factorize(s.sd)[0], w)
+        for i, term in enumerate(X.columns):
+            rows.append(dict(year=year, rider=rider, term=term, coef_pp=100 * b[i], se_day=100 * np.sqrt(V[i, i]),
+                             cells=len(s), departures=w.sum(), ebike_share=s.dep_e.sum() / w.sum(),
+                             exposure=(X[term].to_numpy() * w).sum()))
+    return rows
+
+
+def pool(coefs: pd.DataFrame) -> pd.DataFrame:
+    """Inverse-variance pooling of the yearly coefficients per rider x term, with a 95% CI."""
+    rows = []
+    for (rider, term), g in coefs.groupby(["rider", "term"]):
+        b, V, _, _ = ivw(g.coef_pp.to_numpy()[:, None], (g.se_day.to_numpy() ** 2)[:, None, None])
+        b, se = b[0], np.sqrt(V[0, 0])
+        rows.append(dict(rider=rider, term=term, coef_pp=b, se_day=se, lo=b - 1.96 * se, hi=b + 1.96 * se,
+                         years=len(g), departures=g.departures.sum(), exposure=g.exposure.sum()))
+    order = {t: i for i, t in enumerate(TERMS)}
+    return pd.DataFrame(rows).sort_values(["rider", "term"], key=lambda x: x.map(order) if x.name == "term" else x)
+
+
+# --------------------------------------------------------------------------------------------------- run
+def choice(c, out):
+    """Fit the choice model per year and rider type, pool over years and write both tables."""
+    register_weather(c)
+    rows = []
+    for y in YEARS:
+        t0 = time.time()
+        rows += fit_choice(choice_cells(c, y), y)
+        print(y, f"{time.time() - t0:.0f}s", flush=True)
+    coefs = pd.DataFrame(rows)
+    coefs.to_csv(out / "choice_coefs_by_year.csv", index=False)
+    pooled = pool(coefs)
+    pooled.to_csv(out / "choice_pooled.csv", index=False)
+    print(pooled[pooled.term.isin(["t-5", "t+0", "rain_0.5-2", "rain_2+", "snow"])].round(2).to_string(index=False))
+
+
+def main():
+    """Run the choice model and write its tables."""
+    choice(connect(), paths.out(3))
+
+
+if __name__ == "__main__":
+    main()
