@@ -1,7 +1,9 @@
 """City-wide ride-hail (TNP) trips per 15 minutes from the Chicago Data Portal (`m6dm-c72p` 2018-11 to 2022, `n26f-ihde`
-2023-24), counted by the portal (one query per month, 3-10 min each).
+2023-24), counted by the portal (one query per month, 3-10 min each). Start times are "rounded to the nearest 15
+minutes": a trip labelled t started in [t - 7.5, t + 7.5) min, which `rounding_probe` checks.
 
-    python -m src.data.portal_tnp tnp15 m6dm-c72p 2022 5-10     # resumable, one file per month in data/raw/portal/"""
+    python -m src.data.portal_tnp tnp15 m6dm-c72p 2022 5-10     # resumable, one file per month in data/raw/portal/
+    python -m src.data.portal_tnp rounding"""
 from __future__ import annotations
 
 import os
@@ -89,6 +91,23 @@ def pull_city15_month(dataset: str, year: int, month: int) -> None:
     print(f"{dataset} {year}-{month:02d} rows={len(df)} trips={int(df.n.sum())} {time.time() - t0:.0f}s", flush=True)
 
 
+
+def rounding_probe(dataset: str) -> pd.DataFrame:
+    """Trips in the first ten 15-min bins of a table (t, n, dataset). Cached as CSV after the first call."""
+    out = RAW / "rounding"
+    out.mkdir(parents=True, exist_ok=True)
+    f = out / f"{dataset}_first_bins.csv"
+    if f.exists():
+        return pd.read_csv(f, parse_dates=["t"])
+    df = pd.DataFrame(get(dataset, {"$select": "trip_start_timestamp, count(*) as n", "$group": "trip_start_timestamp",
+                                    "$order": "trip_start_timestamp", "$limit": 10}, timeout=900, tries=2))
+    df["t"] = pd.to_datetime(df.pop("trip_start_timestamp"))
+    df["n"] = pd.to_numeric(df["n"])
+    df["dataset"] = dataset
+    df.to_csv(f, index=False)
+    return df
+
+
 # --------------------------------------------------------------------------------------------------- loader
 def load_city15(months=range(3, 12)) -> pd.Series:
     """City-wide ride-hail trips (pooled or not) per 15-min bin, for the bins in the pulled months."""
@@ -106,5 +125,8 @@ if __name__ == "__main__":
         m0, m1 = map(int, mm.split("-"))
         for m in range(m0, m1 + 1):
             pull_city15_month(ds, int(y), m)
+    elif cmd == "rounding":
+        for ds in (TNP_2018_22, TNP_2023_24):
+            print(rounding_probe(ds).head(3).to_string(index=False))
     else:
         raise SystemExit(__doc__)

@@ -219,6 +219,18 @@ def ledger15(B: pd.DataFrame, W: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+# ------------------------------------------------------------------------------------------------- rounding check
+def rounding_table(probes: list[pd.DataFrame]) -> pd.DataFrame:
+    """First bin of each ride-hail table vs the next one: about 0.5 if labels are nearest-rounded, about 1 if
+    floored."""
+    rows = []
+    for p in probes:
+        p = p.sort_values("t")
+        rows.append(dict(dataset=p.dataset.iloc[0], first_bin=p.t.iloc[0], n_first=int(p.n.iloc[0]),
+                         n_second=int(p.n.iloc[1]), ratio=p.n.iloc[0] / p.n.iloc[1]))
+    return pd.DataFrame(rows)
+
+
 # ------------------------------------------------------------------------------------------------- run
 def load_wet() -> pd.Series:
     """City wet-minute series (builds the minute table and the onsets first if they are missing)."""
@@ -255,16 +267,19 @@ def divvy_vs_ridehail(c, wet, o):
 
 
 def main():
-    """Build the onsets if needed, run both designs and print their windows."""
+    """Build the onsets if needed, run both designs and the rounding check, and print their windows."""
     t0 = time.time()
     o = out()
     wet = load_wet()
     c = divvy.con(memory_limit="4GB", threads=3, fresh=True)
     divvy_only(c, wet, o)
     divvy_vs_ridehail(c, wet, o)
+    probes = [portal_tnp.rounding_probe(ds) for ds in (portal_tnp.TNP_2018_22, portal_tnp.TNP_2023_24)]
+    rounding_table(probes).to_csv(o / "rounding_check.csv", index=False)
     pd.set_option("display.width", 160)
     print(pd.read_csv(o / "es_divvy_windows.csv").round(1).to_string(index=False))
     print(pd.read_csv(o / "es15_windows.csv").round(1).to_string(index=False))
+    print(pd.read_csv(o / "rounding_check.csv").round({"ratio": 2}).to_string(index=False))
     print(f"{time.time() - t0:.0f} s")
 
 
