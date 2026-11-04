@@ -188,6 +188,27 @@ def wind_source_by_year() -> pd.DataFrame:
                          "corr": g.apply(lambda x: x.wind_speed_10m_era5.corr(x.wind_speed_10m_default))}).round(3)
 
 
+def rain_source_agreement(threshold_mm: float = 0.25) -> pd.DataFrame:
+    """Do the two airport gauges (1-minute data, Mar-Nov) and the reanalysis at the Loop agree on which hours are wet?"""
+    from src.data import rain_1min, weather_loop
+    m = rain_1min.load_minutes(["precip_mdw", "precip_ord"]) * 25.4
+    g = m.groupby(m.index.floor("h") + pd.Timedelta("1h"))      # label an hour by its end, as Open-Meteo does
+    p = g.sum().where(g.count() >= 54).set_axis(["gauge MDW", "gauge ORD"], axis=1)   # >= 90% of minutes present
+    for model, name in [("era5", "ERA5 Loop"), ("best_match", "default blend Loop")]:
+        p[name] = weather_loop.load(model).set_index("time_local").precipitation.reindex(p.index)
+    pairs = [("gauge MDW", "gauge ORD"), ("gauge MDW", "ERA5 Loop"), ("gauge ORD", "ERA5 Loop"),
+             ("gauge MDW", "default blend Loop")]
+    rows = []
+    for a, b in pairs:
+        j = p[[a, b]].dropna()
+        wa, wb = j[a] >= threshold_mm, j[b] >= threshold_mm
+        po = (wa == wb).mean()
+        pe = wa.mean() * wb.mean() + (1 - wa.mean()) * (1 - wb.mean())
+        rows.append(dict(a=a, b=b, hours=len(j), wet_share_a=wa.mean(), wet_share_b=wb.mean(),
+                         agreement=po, kappa=(po - pe) / (1 - pe), corr=j[a].corr(j[b])))
+    return pd.DataFrame(rows).round(3)
+
+
 # ------------------------------------------------------------------------------------------------ stations
 
 
