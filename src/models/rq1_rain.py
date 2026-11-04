@@ -234,6 +234,68 @@ def rounding_table(probes: list[pd.DataFrame]) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+# ------------------------------------------------------------------------------------------------- notebook
+def summary(o: Path | None = None) -> pd.DataFrame:
+    """The headline numbers in one small table, read from the outputs."""
+    o = o or out()
+    fmt = lambda r: f"{r.pct:+.1f} [{r.lo:+.1f}, {r.hi:+.1f}]"  # noqa: E731
+    wa = pd.read_csv(o / "es_divvy_windows.csv").set_index("window").loc["[60,120)"]
+    st = pd.read_csv(o / "es_divvy_storm_stats.csv").iloc[0]
+    W = pd.read_csv(o / "es15_windows.csv").set_index(["group", "outcome", "window"])
+    led = pd.read_csv(o / "es15_ledger.csv").set_index("window").loc["+60-105"]
+    rows = [("Divvy, 60-120 min after onset (%)", fmt(wa), int(wa.n_events)),
+            ("  median storm (%)", f"{st.median_pct:+.1f}", int(st.n_onsets)),
+            ("  share of storms below normal", f"{st.share_below_0:.0%}", int(st.n_onsets)),
+            ("  share down by more than a third", f"{st.share_below_minus_third:.0%}", int(st.n_onsets))]
+    for grp, lab in [("all", "rain onsets"), (PLACEBO, "dry placebo")]:
+        for m, name in [("divvy", "Divvy"), ("rh", "ride-hail")]:
+            r = W.loc[(grp, m, "+60-105")]
+            rows.append((f"{name}, +60-105 min, {lab} (%)", fmt(r), int(r.n_events)))
+    rows.append(("ride-hail trips gained per Divvy trip lost, +60-105 min", f"{led.rh_gain_per_divvy_loss:.1f}",
+                 int(W.loc[("all", "rh", "+60-105")].n_events)))
+    return pd.DataFrame(rows, columns=["quantity", "estimate [95% CI]", "onsets"])
+
+
+def plot_storms(bins_a: pd.DataFrame, ax=None, width: int = 30):
+    """Every Divvy onset as a faint line (30-min bins), with the median and the middle half of storms."""
+    import matplotlib.pyplot as plt
+    from src.utils.plots import DIVVY, PAL
+    b = bins_a.assign(t=np.floor(bins_a.k / width) * width)
+    d = b.groupby(["event", "t"]).yn.mean().unstack()
+    d = d.loc[:, (d.columns >= -120) & (d.columns < 240)]
+    ax = ax or plt.subplots(figsize=(7, 4))[1]
+    x = d.columns + width / 2
+    for _, row in d.iterrows():
+        ax.plot(x, pct(row.values), color=DIVVY, lw=0.6, alpha=0.12)
+    q = d.quantile([0.25, 0.5, 0.75])
+    ax.fill_between(x, pct(q.loc[0.25].values), pct(q.loc[0.75].values), color=DIVVY, alpha=0.25, lw=0)
+    ax.plot(x, pct(q.loc[0.5].values), color=DIVVY, lw=2.5, label="median storm")
+    ax.axvline(0, color=PAL["ink"], lw=0.8, ls=":")
+    ax.axhline(0, color=PAL["ink3"], lw=0.8)
+    ax.set(xlim=(-120, 240), ylim=(-100, 100), xlabel="minutes from the first rain",
+           ylabel="Divvy trips, % vs a dry day", title=f"Divvy trips around {len(d)} rain onsets, one line per onset")
+    ax.legend(loc="lower left")
+    return ax
+
+
+def plot_curves(curves: pd.DataFrame, ax=None):
+    """Mean Divvy and ride-hail curves (% vs a dry day) by minutes from onset, with 95% CI bands."""
+    import matplotlib.pyplot as plt
+    from src.utils.plots import DIVVY, PAL, RIDEHAIL
+    ax = ax or plt.subplots(figsize=(7, 4))[1]
+    n = int(curves.n_events.max())
+    for m, col, lab in [("divvy", DIVVY, "Divvy trip starts"), ("rh", RIDEHAIL, "ride-hail pickups")]:
+        c = curves[curves.outcome == m].sort_values("min")
+        ax.plot(c["min"], c.pct, color=col, lw=2, marker="o", ms=3, label=lab)
+        ax.fill_between(c["min"], c.lo, c.hi, color=col, alpha=0.18, lw=0)
+    ax.axvline(0, color=PAL["ink"], lw=0.8, ls=":")
+    ax.axhline(0, color=PAL["ink3"], lw=0.8)
+    ax.set(xlim=(-150, 300), xlabel="minutes from the first rain (15-min bin centres)", ylabel="% vs a dry day",
+           title=f"Divvy and ride-hail trips around {n} rain onsets")
+    ax.legend(loc="lower left")
+    return ax
+
+
 # ------------------------------------------------------------------------------------------------- run
 def load_wet() -> pd.Series:
     """City wet-minute series (builds the minute table and the onsets first if they are missing)."""
@@ -270,7 +332,7 @@ def divvy_vs_ridehail(c, wet, o):
 
 
 def main():
-    """Build the onsets if needed, run both designs and the rounding check, and print their windows."""
+    """Build the onsets if needed, run both designs and the rounding check, and print the summary."""
     t0 = time.time()
     o = out()
     wet = load_wet()
@@ -280,8 +342,7 @@ def main():
     probes = [portal_tnp.rounding_probe(ds) for ds in (portal_tnp.TNP_2018_22, portal_tnp.TNP_2023_24)]
     rounding_table(probes).to_csv(o / "rounding_check.csv", index=False)
     pd.set_option("display.width", 160)
-    print(pd.read_csv(o / "es_divvy_windows.csv").round(1).to_string(index=False))
-    print(pd.read_csv(o / "es15_windows.csv").round(1).to_string(index=False))
+    print(summary(o).to_string(index=False))
     print(pd.read_csv(o / "rounding_check.csv").round({"ratio": 2}).to_string(index=False))
     print(f"{time.time() - t0:.0f} s")
 
