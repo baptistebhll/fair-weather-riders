@@ -1,7 +1,8 @@
 """RQ1, rain: Divvy and ride-hail trips around rain onsets. The design and its formulas are in results.ipynb, 7.1.
 
-Two event studies on the 1-minute rain onsets (src/data/rain_1min.py): Divvy alone (5-min bins) and Divvy vs
-city-wide ride-hail (15-min bins, the portal's time resolution). A bin is "clean" if no gauge is wet within +-3 h.
+Two event studies on the 1-minute rain onsets (src/data/rain_1min.py): Divvy alone (228 onsets, 5-min bins) and Divvy
+vs city-wide ride-hail (42 onsets, 15-min bins, because the portal rounds start times to the nearest 15 min). A bin is
+"clean" if no gauge is wet within +-3 h. The placebo uses dry days one week before and after each onset.
 
 Run from the repository root:  python -m src.models.rq1_rain        (~10 s once the onsets exist; data/processed/rq1_rain/)
 """
@@ -94,10 +95,12 @@ def effects(P: pd.DataFrame, col: str, windows, rng, t: str = "k") -> pd.DataFra
     return pd.DataFrame(rows)
 
 
-def divvy_counts(c, years, minutes: int) -> pd.Series:
-    """City-wide Divvy bike starts per bin [t, t + w), Mar-Nov. Scooters are left out."""
+def divvy_counts(c, years, minutes: int, nearest: bool) -> pd.Series:
+    """City-wide Divvy bike starts per bin, Mar-Nov. nearest=True labels bin t = [t - w/2, t + w/2) (the ride-hail
+    convention); False labels it [t, t + w). Scooters are left out."""
+    shift = f" + INTERVAL {minutes * 30} SECOND" if nearest else ""
     d = c.sql(f"""
-        SELECT time_bucket(INTERVAL {minutes} MINUTE, started_at) AS t, count(*) AS n
+        SELECT time_bucket(INTERVAL {minutes} MINUTE, started_at{shift}) AS t, count(*) AS n
         FROM trips WHERE year IN ({",".join(map(str, years))}) AND month BETWEEN 3 AND 11 AND {BIKES}
         GROUP BY t ORDER BY t""").df()
     return d.set_index("t").n
@@ -243,7 +246,7 @@ def divvy_only(c, wet, o):
     """Run the 5-min Divvy-only design on the onsets of YEARS_A and write its tables."""
     rng = np.random.default_rng(7)
     on = rain_1min.load_onsets(YEARS_A)
-    f = frame5(divvy_counts(c, YEARS_A, 5), wet)
+    f = frame5(divvy_counts(c, YEARS_A, 5, nearest=False), wet)
     P = event_offsets(f, on[on.t.dt.normalize().isin(set(f.day))])
     P.to_parquet(o / "es_divvy_bins.parquet", index=False)
     windows_a(P, rng).to_csv(o / "es_divvy_windows.csv", index=False)
@@ -254,7 +257,7 @@ def divvy_only(c, wet, o):
 def divvy_vs_ridehail(c, wet, o):
     """Run the 15-min Divvy vs ride-hail design and its dry placebo, and write its tables."""
     rng = np.random.default_rng(11)
-    P = panel15(portal_tnp.load_city15(), divvy_counts(c, YEARS_B, 15), wet)
+    P = panel15(portal_tnp.load_city15(), divvy_counts(c, YEARS_B, 15, nearest=True), wet)
     on = rain_1min.load_onsets(YEARS_B)
     on = on[on.t.dt.normalize().isin(set(P.day))].reset_index(drop=True)
     B = event_bins15(P, on)
