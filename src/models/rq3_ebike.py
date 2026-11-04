@@ -26,6 +26,11 @@ HOURS = (6, 23)            # 06-23 h, so a cell's date is also its service day (
 TBINS = [-15, -10, -5, 0, 5, 10, 20, 25, 30]     # 5 C bins of hourly temperature, ref 15-20 C; -15 = below -10 C
 TERMS = ([f"t{b:+d}" for b in TBINS] + ["rain_0.1-0.5", "rain_0.5-2", "rain_2+", "wet_after", "snow",
                                          "wind_3-5", "wind_5-7", "wind_7+"])
+TERM_LABELS = {"t-15": "below -10 °C", "t-10": "-10 to -5 °C", "t-5": "-5 to 0 °C", "t+0": "0 to 5 °C",
+               "t+5": "5 to 10 °C", "t+10": "10 to 15 °C", "t+20": "20 to 25 °C", "t+25": "25 to 30 °C",
+               "t+30": "30 °C and above", "rain_0.1-0.5": "rain 0.1-0.5 mm/h", "rain_0.5-2": "rain 0.5-2 mm/h",
+               "rain_2+": "rain 2+ mm/h", "wet_after": "dry hour after rain", "snow": "snowing",
+               "wind_3-5": "wind 3-5 m/s", "wind_5-7": "wind 5-7 m/s", "wind_7+": "wind 7+ m/s"}
 
 
 def connect():
@@ -112,6 +117,31 @@ def pool(coefs: pd.DataFrame) -> pd.DataFrame:
                          years=len(g), departures=g.departures.sum(), exposure=g.exposure.sum()))
     order = {t: i for i, t in enumerate(TERMS)}
     return pd.DataFrame(rows).sort_values(["rider", "term"], key=lambda x: x.map(order) if x.name == "term" else x)
+
+
+# --------------------------------------------------------------------------------------------------- figure
+def plot_choice_temperature(pooled: pd.DataFrame, ax=None):
+    """E-bike share by hourly temperature vs a 15-20 °C hour (pp, 95% CI), members and casual riders."""
+    import matplotlib.pyplot as plt
+    from src.utils.plots import CASUAL, MEMBER, PAL
+    terms = ["t-15", "t-10", "t-5", "t+0", "t+5", "t+10", "ref", "t+20", "t+25", "t+30"]
+    if ax is None:
+        _, ax = plt.subplots(figsize=(7, 4))
+    x = np.arange(len(terms))
+    for j, (rider, col) in enumerate([("member", MEMBER), ("casual", CASUAL)]):
+        q = pooled[pooled.rider == rider].set_index("term")
+        b = np.array([0.0 if t == "ref" else q.coef_pp.get(t, np.nan) for t in terms])
+        s = np.array([0.0 if t == "ref" else q.se_day.get(t, np.nan) for t in terms])
+        ax.errorbar(x + (j - 0.5) * 0.12, b, yerr=1.96 * s, color=col, marker="o", ms=4, lw=1.4,
+                    label=f"{rider} riders")
+    ax.axhline(0, color=PAL["ink2"], lw=0.8)
+    ax.set_xticks(x, ["15 to 20 (ref)" if t == "ref" else TERM_LABELS[t].replace(" °C", "") for t in terms],
+                  rotation=45, ha="right", fontsize=8)
+    ax.set_xlabel("hourly temperature (°C)")
+    ax.set_ylabel("e-bike share vs a 15-20 °C hour (pp)")
+    ax.set_title("E-bike share of departures by temperature, 2021-2026")
+    ax.legend(fontsize=8)
+    return ax
 
 
 # --------------------------------------------------------------------------------------------------- run
