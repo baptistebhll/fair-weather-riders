@@ -36,6 +36,8 @@ systems, and apply the same filters to every year (60 s to 24 h, closure days, t
 (clustered by day, by week for RQ4) and has a placebo that uses next week's weather.
 - **RQ1, event study.** A rain onset is the first wet minute at Midway or O'Hare after two dry hours. We compare Divvy
   and ride-hail counts with dry days at the same clock time, average over storms and bootstrap the intervals.
+- **RQ2, within-route regression.** Headwind = wind speed × cos(trip bearing − wind direction). Log ride time on
+  headwind with station-pair and date-hour fixed effects, one model per year, pooled by inverse variance.
 - **RQ4, daily shares.** Each day's share of casual riders, women and members aged 45+ on daily weather bins, with
   year × month and day-type fixed effects.
 
