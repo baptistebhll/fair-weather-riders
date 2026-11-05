@@ -61,17 +61,18 @@ route by route, one daily model of all weather effects, and the interactive fore
 | 14–18 Dec | Final checks, contributions; P3 due 18 Dec |
 
 ## Organisation within the team
-TODO: names and roles. Internal milestones: data and notebook frozen 22 Nov; figures 29 Nov; story draft 6 Dec.
+We split the work into five parts, one per person. Each research question has an owner who runs its analysis, writes
+its notebook section and, for P3, its chapter of the story.
 
-| Member | Responsibilities |
+| Part | What it covers |
 |---|---|
-| TODO | data pipeline, notebook |
-| TODO | RQ1 rain and ride-hail |
-| TODO | RQ2 wind |
-| TODO | RQ3 e-bikes |
-| TODO | RQ4 sidebar, story and website |
+| Data pipeline and notebook | Divvy download and cleaning, station linking, shared tables and figures, the results notebook |
+| RQ1 rain and ride-hail | Rain gauges and onsets, ride-hail counts, the event study |
+| RQ2 wind | Weather series, trip distance and bearing, fixed-effects tools, the ride-time model |
+| RQ3 e-bikes | Bike-type checks, the e-bike choice model |
+| RQ4, story and website | Daily trips and weather panel, RQ4, the story text and the website |
 
-Each owner writes the story chapter of their question.
+Internal milestones: data and notebook frozen 22 Nov; figures 29 Nov; story draft 6 Dec.
 
 ## Reproduce
 Python 3.12: `pip install -r pip_requirements.txt`, then `bash src/scripts/run_all.sh` (about 1.5 h; add `analyses` to
