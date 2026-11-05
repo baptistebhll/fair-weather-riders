@@ -178,6 +178,16 @@ def weather_correlations(panel: pd.DataFrame, within: bool = True) -> pd.DataFra
     return pd.DataFrame(np.corrcoef(X.T), index=cols, columns=cols)
 
 
+def wind_source_by_year() -> pd.DataFrame:
+    """Mean 10 m wind speed per year in the two Open-Meteo series: ERA5 is stable, the default blend is not."""
+    from src.data import weather_loop
+    e, b = weather_loop.load("era5"), weather_loop.load("best_match")
+    m = e.merge(b, on="time_local", suffixes=("_era5", "_default"))
+    g = m.groupby(m.time_local.dt.year)
+    return pd.DataFrame({"era5_mean_ms": g.wind_speed_10m_era5.mean(), "default_mean_ms": g.wind_speed_10m_default.mean(),
+                         "corr": g.apply(lambda x: x.wind_speed_10m_era5.corr(x.wind_speed_10m_default))}).round(3)
+
+
 def rain_source_agreement(threshold_mm: float = 0.25) -> pd.DataFrame:
     """Do the two airport gauges (1-minute data, Mar-Nov) and the reanalysis at the Loop agree on which hours are wet?"""
     from src.data import rain_1min, weather_loop

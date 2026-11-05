@@ -154,3 +154,15 @@ def correlation_heatmaps(raw: pd.DataFrame, within: pd.DataFrame):
         ax.set_title(t)
     fig.colorbar(im, ax=axs, shrink=.8)
     return fig
+
+
+def wind_series_by_year(t: pd.DataFrame):
+    """Mean wind per year in ERA5 and in Open-Meteo's default series."""
+    style()
+    fig, ax = plt.subplots(figsize=(6, 2.6))
+    ax.plot(t.index, t.era5_mean_ms, "o-", color=PAL["aqua"], label="ERA5 (used)")
+    ax.plot(t.index, t.default_mean_ms, "o-", color=PAL["ink3"], label="Open-Meteo default blend")
+    ax.set_ylabel("mean 10 m wind (m/s)")
+    ax.legend()
+    ax.set_title("Mean wind speed per year, two Open-Meteo series")
+    return fig
