@@ -77,3 +77,7 @@ Internal milestones: data and notebook frozen 22 Nov; figures 29 Nov; story draf
 ## Reproduce
 Python 3.12: `pip install -r pip_requirements.txt`, then `bash src/scripts/run_all.sh` (about 1.5 h; add `analyses` to
 rerun only the four questions, about 7 min), then run `results.ipynb`. Details are in `data/README.md`.
+
+<sub>We used AI assistants to organise and rephrase this README and to help with data manipulation techniques. We also
+brainstormed with them extensively, as a sounding board rather than a source of finished ideas: every idea we kept was
+substantially reshaped by the team through many rounds of our own feedback.</sub>
