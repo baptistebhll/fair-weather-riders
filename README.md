@@ -34,6 +34,8 @@ systems, and apply the same filters to every year (60 s to 24 h, closure days, t
 
 **First estimates.** Each one compares like with like through fixed effects, gives 95% confidence intervals
 (clustered by day, by week for RQ4) and has a placebo that uses next week's weather.
+- **RQ1, event study.** A rain onset is the first wet minute at Midway or O'Hare after two dry hours. We compare Divvy
+  and ride-hail counts with dry days at the same clock time, average over storms and bootstrap the intervals.
 - **RQ4, daily shares.** Each day's share of casual riders, women and members aged 45+ on daily weather bins, with
   year × month and day-type fixed effects.
 
