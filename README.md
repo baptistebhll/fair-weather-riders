@@ -1,54 +1,54 @@
-# Fair-weather riders: what Chicago's rain, wind and cold do to a Divvy ride
+# Fair-weather riders: what Chicago's weather does to a Divvy ride
 
 ## Abstract
-Chicago calls itself the Windy City, and its bike-share riders feel every gust and shower. Using 57 million Divvy trips
-(2013–2026) joined to hourly and minute-level weather and to the city's ride-hail records, we follow one ride from the
-dock to the destination and ask what the weather decides along the way. Does rain send riders home, and do they
-reappear as Uber and Lyft passengers? Do cold and rain push riders onto e-bikes? How much does a headwind cost, and
-does a tailwind give it back? Each step compares like with like: the same route in the same
-hour, the same storm minute by minute. The story follows one real route (Theater on the Lake to Navy Pier, the busiest
-Divvy route over 2 km) and ends with an interactive forecast: readers set the weather and see their ride.
+We study how the weather changes the way people use Divvy, Chicago's bike-share system. We use all Divvy trips
+from 2013 to 2026, hourly and minute-level weather, and city-wide Uber/Lyft counts. When rain starts, do riders
+give up, and do they take a car instead? Do cold and rain push riders onto e-bikes? How much does a headwind slow a
+ride, and does a tailwind give the time back? Which riders stay home when the weather turns? To separate weather from
+season, each analysis compares like with like: the same storm minute by minute, the same route in the same hour, the
+same station in the same month. The data story will follow one real route, Theater on the Lake to Navy Pier, and end
+with an interactive forecast where readers set the weather and see what happens to their ride.
 
 ## Research questions
-Guiding question: *will you take a Divvy today?* 
-
-Examples of subquestions to answer:
-1. **Rain and ride-hail.** When rain starts, how much do Divvy trips fall, and do Uber/Lyft trips rise in step? How
-   many car trips appear for each lost bike trip?
-2. **Head- and tailwind.** How much does a headwind lengthen a ride, and does a tailwind give the time back? Does wind
-   keep riders home?
-3. **Classic vs electric.** Do cold and rain push riders onto e-bikes?
+Guiding question: *will you take a Divvy today?*
+1. **Rain and ride-hail.** When rain starts, how much do Divvy trips fall, and do Uber/Lyft trips rise at the same
+   time? How many car trips appear for each bike trip lost?
+2. **Headwind and tailwind.** How much does a headwind lengthen a ride, and does a tailwind give the time back?
+3. **Classic or electric.** Do cold and rain push riders onto e-bikes?
+4. **Who stays home (sidebar).** Does bad weather cut some riders' trips more than others: casual riders versus
+   members, women versus men, older versus younger members? Gender and age are only published for members up to 2019.
 
 ## Proposed additional datasets
-| Dataset | What it gives, and why we need it | Access | Size, format |
+| Dataset | What we use it for | Access | Size, format |
 |---|---|---|---|
-| Open-Meteo archive, Loop grid point | Hourly wind, temperature, rain and snow downtown, with no gaps. Wind direction against a trip's bearing gives its headwind (RQ2); weather bins for e-bike choice (RQ3). | free API | 120k hourly rows, JSON |
-| NOAA ISD and IEM ASOS gauges, Midway and O'Hare | Rain as measured, not modelled (the model smooths rain over hours and ~25 km). Minute data time each rain onset (RQ1); hourly data check the model. | free downloads | 525k hourly rows; 7.2M minute rows, CSV |
-| Chicago ride-hail trips (TNP) | Uber/Lyft trips: shows whether riders lost to rain reappear in cars (RQ1). | Data Portal, Socrata API | counts per 15 min, 2 MB (not the ~112M raw trips/year) |
-| Divvy live feed, archived | E-bikes docked at each rack at one moment. Riders can only pick an e-bike that is there, so this separates choice from supply (RQ3). | Wayback Machine | 8 snapshots, JSON |
+| Open-Meteo archive, Loop grid point | Hourly temperature, rain, snow and wind. Wind direction and a trip's bearing give its headwind (RQ2); weather bins for RQ3 and RQ4. | free API | hourly, 2013–2026, JSON |
+| IEM 1-minute rain gauges, Midway and O'Hare | Measured rain, minute by minute. The reanalysis smooths rain over hours and about 25 km, too coarse to time a storm (RQ1). | free download | one CSV per station and month (300 MB) |
+| Chicago ride-hail trips (TNP) | Uber and Lyft trips, to see whether riders lost to rain take cars (RQ1). The portal counts them per 15 minutes for us. | Data Portal, Socrata API | counts per 15 minutes, 2 MB |
 
-All are public and downloaded. For ride-hail we download city-wide counts per 15 minutes, not individual trips, for
-April–October 2019, April 2022 and April 2024. Sources and commands: `data/README.md`.
+Ride-hail counts cover April–October 2019, April 2022 and April 2024. `data/README.md` has the commands for every source.
 
 ## Methods
-**P2: pipeline and descriptive statistics (done).** The course's Divvy entry stops in 2024, and the bucket's file listing
-stops at 2024-11. We also download the later months by name (`YYYYMM-divvy-tripdata.zip`), giving 95 zips from June 2013
-to August 2026. We harmonise two schemas, 8 headers and 3 station-ID schemes into one parquet table (57.4M trips), link
-2,485 stations across schemes, and filter every era alike (60 s–24 h, closures, test stations). The notebook covers
-formats, missing values, distributions, correlations, the joins, and a first estimate per RQ.
+**P2 (done).** Divvy's file listing stops at November 2024, so we download the later months by name, up to August
+2026. We merge the different file formats and station-ID systems into one trip table, link stations across ID
+systems, and apply the same filters to every year (60 s to 24 h, closure days, test stations).
 
-**First estimates (P2).** Shared rules: compare within the same month, hour and route (fixed effects); standard errors
-clustered by day; placebos with next week's weather.
-- **RQ1, event study.** Rain onset = first wet minute at Midway or O'Hare after ≥ 2 dry hours. Divvy and ride-hail
-  counts against dry days at the same clock time, averaged over storms (bootstrap CIs); trips lost vs gained.
-- **RQ2, within-route regression.** Headwind = wind speed × cos(trip bearing − wind direction). log(ride time) on
-  headwind with station-pair and date-hour fixed effects, per year, pooled by inverse variance; daily trips on wind.
-- **RQ3, choice regression.** Share of departures taken on an e-bike, on hourly weather bins, with station × hour and
-  month fixed effects. The archived live feed shows how often racks had no e-bike.
+**First estimates.** Each one compares like with like through fixed effects, gives 95% confidence intervals
+(clustered by day, by week for RQ4) and has a placebo that uses next week's weather.
+- **RQ1, event study.** A rain onset is the first wet minute at Midway or O'Hare after two dry hours. We compare Divvy
+  and ride-hail counts with dry days at the same clock time, average over storms and bootstrap the intervals.
+- **RQ2, within-route regression.** Headwind = wind speed × cos(trip bearing − wind direction). Log ride time on
+  headwind with station-pair and date-hour fixed effects, one model per year, pooled by inverse variance.
+- **RQ3, choice regression.** E-bike share of departures on hourly weather bins, with station × hour and month fixed
+  effects.
+- **RQ4, daily shares.** Each day's share of casual riders, women and members aged 45+ on daily weather bins, with
+  year × month and day-type fixed effects.
 
-**Planned for P3.** Ride-hail for April–October 2021–24; e-bike choice only where both bike types were available
-(each rack's stock rebuilt from trips, checked against the archived feed); wind route by route; one daily model of all
-weather effects; robustness checks; an interactive forecast built from the fitted models.
+**First results** (notebook section 7). One to two hours into a rain, Divvy trips are down 50% and ride-hail is up
+12%. A headwind adds 0.45% to members' ride time per m/s, and a tailwind takes the same off. At −5 to 0 °C, members'
+e-bike share is 5.3 points higher, and casual riders' share of all trips is 16.8 points lower.
+
+**Planned for P3.** More ride-hail storms (2021–24), e-bike choice only where both bike types were on the rack, wind
+route by route, one daily model of all weather effects, and the interactive forecast.
 
 ## Proposed timeline
 | Week | Milestone |
@@ -61,20 +61,19 @@ weather effects; robustness checks; an interactive forecast built from the fitte
 | 14–18 Dec | Final checks, contributions; P3 due 18 Dec |
 
 ## Organisation within the team
-TODO: names and roles. Internal milestones: data and notebook frozen 22 Nov; figures 29 Nov; story draft 6 Dec.
+We split the work into five parts, one per person. Each research question has an owner who runs its analysis, writes
+its notebook section and, for P3, its chapter of the story.
 
-| Member | Responsibilities |
+| Part | What it covers |
 |---|---|
-| TODO | data pipeline, notebook |
-| TODO | RQ1 rain and ride-hail |
-| TODO | RQ2 wind |
-| TODO | RQ3 e-bikes |
-| TODO | story and website |
+| Data pipeline and notebook | Divvy download and cleaning, station linking, shared tables and figures, the results notebook |
+| RQ1 rain and ride-hail | Rain gauges and onsets, ride-hail counts, the event study |
+| RQ2 wind | Weather series, trip distance and bearing, fixed-effects tools, the ride-time model |
+| RQ3 e-bikes | Bike-type checks, the e-bike choice model |
+| RQ4, story and website | Daily trips and weather panel, RQ4, the story text and the website |
 
-Each owner writes the story chapter of their question.
+Internal milestones: data and notebook frozen 22 Nov; figures 29 Nov; story draft 6 Dec.
 
-## Questions for TAs
-Is it acceptable to use the ride-hail data as server-side 15-minute aggregates rather than individual trips?
-
-## Repository
-`results.ipynb` (initial results); `src/` (data, models, scripts incl. `run_all.sh`); `tests/`; `pip_requirements.txt`.
+## Reproduce
+Python 3.12: `pip install -r pip_requirements.txt`, then `bash src/scripts/run_all.sh` (about 1.5 h; add `analyses` to
+rerun only the four questions, about 7 min), then run `results.ipynb`. Details are in `data/README.md`.
