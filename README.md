@@ -37,3 +37,7 @@ TODO: names and roles. Internal milestones: data and notebook frozen 22 Nov; fig
 | TODO | RQ4 sidebar, story and website |
 
 Each owner writes the story chapter of their question.
+
+## Reproduce
+Python 3.12: `pip install -r pip_requirements.txt`, then `bash src/scripts/run_all.sh` (about 1.5 h; add `analyses` to
+rerun only the four questions, about 7 min), then run `results.ipynb`. Details are in `data/README.md`.
