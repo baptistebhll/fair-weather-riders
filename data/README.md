@@ -3,6 +3,9 @@
 The data (about 7 GB) are not in the repository. Everything can be rebuilt from public sources with the commands
 below, run from the repository root. Set `FWR_DATA=/some/path` to keep the data folder somewhere else.
 
+The short way: `bash src/scripts/run_all.sh` downloads and builds everything (about 1.5 h).
+`bash src/scripts/run_all.sh analyses` only reruns the four research questions (about 7 min).
+
 ## Divvy trips
 Monthly or quarterly zip files (about 2 GB) from https://divvy-tripdata.s3.amazonaws.com/. The bucket's file listing
 stops at November 2024, so the later months are downloaded by file name.
@@ -32,3 +35,6 @@ python -m src.data.trip_tables      # trips since July 2020 with station distanc
 - City-wide ride-hail counts per 15 minutes from the Chicago Data Portal. The portal counts the trips for us, so we
   only download the counts: `python -m src.data.portal_tnp tnp15 m6dm-c72p 2019 4-10`
   (3–10 min per month). `python -m src.data.portal_tnp rounding` runs the timestamp check of notebook section 6.1.
+
+RQ2 to RQ4 only need the tables above. Each question runs as `python -m src.models.rq<n>_<topic>` and writes small
+CSV files to `processed/rq<n>_<topic>/`.
