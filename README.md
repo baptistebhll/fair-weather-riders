@@ -38,6 +38,8 @@ systems, and apply the same filters to every year (60 s to 24 h, closure days, t
   and ride-hail counts with dry days at the same clock time, average over storms and bootstrap the intervals.
 - **RQ2, within-route regression.** Headwind = wind speed × cos(trip bearing − wind direction). Log ride time on
   headwind with station-pair and date-hour fixed effects, one model per year, pooled by inverse variance.
+- **RQ3, choice regression.** E-bike share of departures on hourly weather bins, with station × hour and month fixed
+  effects.
 - **RQ4, daily shares.** Each day's share of casual riders, women and members aged 45+ on daily weather bins, with
   year × month and day-type fixed effects.
 
