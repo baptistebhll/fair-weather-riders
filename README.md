@@ -46,8 +46,6 @@ takes as much off. At −5 to 0 °C, members' e-bike share is 5.4 points higher 
 We dropped three alternatives:
 - All trips since 2013, with stations linked across Divvy's three ID systems by distance and name. We built it, but it
   tripled the data, was hard to check, and barely changed the RQ2 and RQ3 estimates.
-  [An open-source attempt](https://github.com/MisterClean/divvy-station-analysis) leaves over 1,000 station pairs to
-  check by hand.
 - Who stays home in bad weather (women, older members). Divvy stopped publishing gender and birth year after 2019, so
   this would need a second period of trips and weather.
 - Open-Meteo's default weather series. Its wind jumps when its model changes, so we use ERA5 throughout.
