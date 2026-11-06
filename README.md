@@ -8,9 +8,7 @@ We study how the weather changes the way people use Divvy, Chicago's bike-share 
 2. How much does a headwind lengthen a ride, and does a tailwind give the time back?
 3. Do cold and rain push riders onto e-bikes?
 
-Together they answer one question: will you take a Divvy today?
-
-## Proposed additional datasets
+## Data sources
 | Dataset | What we use it for | Access | Size, format |
 |---|---|---|---|
 | ERA5 reanalysis (Open-Meteo archive), Loop grid point | Hourly temperature, rain, snow and wind: each trip's headwind (RQ2) and weather bins (RQ3). | free API | hourly, 2021–2025, JSON |
@@ -18,7 +16,7 @@ Together they answer one question: will you take a Divvy today?
 | Chicago ride-hail trips (TNP) | Uber and Lyft trips, to see whether riders lost to rain take cars (RQ1). The portal counts them per 15 minutes for us. | Data Portal, Socrata API | counts per 15 minutes, April–June 2024 so far (under 1 MB) |
 
 ## Methods
-We use January 2021 to May 2025, the only stretch in which Divvy kept one set of station IDs: it changed them in December 2020 and again in June 2025. That is 24.3 million trips in 53 monthly files, about 2 GB. Divvy's file listing stops at November 2024, so we fetch the later months by name. The trips are stored as one file per month, and each step reads one month at a time or only the columns it needs. A station is its ID; about 0.3% of trip ends sit on an ID shared by two places, and we ignore them. Every year gets the same filters: rides of 60 s to 24 h, no test stations.
+We analyse 24.3 million Divvy trips from January 2021 to May 2025, when station IDs were stable. We exclude rides shorter than 60 seconds or longer than 24 hours and trips involving test stations. The reproducible dataset build and its data-quality decisions are documented in `data/README.md`.
 
 Each estimate comes with a 95% confidence interval:
 - RQ1 is an event study. A rain onset is the first wet minute at Midway or O'Hare after two dry hours. We compare Divvy and ride-hail counts per 15 minutes with rain-free bins at the same clock time, day type and month, and average over storms.
@@ -27,7 +25,7 @@ Each estimate comes with a 95% confidence interval:
 
 First results (notebook section 7):
 - one to two hours into a rain, Divvy trips are down 46% (48 storms) and ride-hail is up 9% (17 storms).
-- A headwind adds 0.46% per m/s to a classic-bike member's ride time, and a tailwind takes as much off (this is one of the cooler, very measurable, results!).
+- A headwind adds 0.46% per m/s to a classic-bike member's ride time, and a tailwind takes as much off.
 - At −5 to 0 °C, members' e-bike share is 5.4 points higher than at 15–20 °C, and casual riders' 8.9.
 
 We dropped three alternatives:
@@ -35,9 +33,9 @@ We dropped three alternatives:
 - Who stays home in bad weather (women, older members). Divvy stopped publishing gender and birth year after 2019, so this would need a second period of trips and weather.
 - Open-Meteo's default weather series. Its wind jumps when its model changes, so we use ERA5 throughout.
 
-For P3 we will add more ride-hail storms, limit e-bike choice to racks that had both bike types, look at wind route by route, fit one daily model of all weather effects, and build the forecast.
+For P3, we will add ride-hail storms, limit e-bike choice to racks with both bike types, examine wind route by route, fit a daily weather model, and build the forecast.
 
-## Proposed timeline
+## Timeline
 | Week | Milestone |
 |---|---|
 | 9–15 Nov | Add ride-hail seasons; daily weather model |
