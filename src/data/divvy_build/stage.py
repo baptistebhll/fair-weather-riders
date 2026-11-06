@@ -1,70 +1,40 @@
-"""Step 2: one harmonised parquet per trip CSV (_work/stage/). Every column is read as text and parsed with
-try_strptime / try_cast, so a parse failure gives NULL (counted for each file) instead of stopping the run. A full run
-empties _work/stage/ first, so files staged by an older version of this code are never mixed in."""
+"""Step 2: one parquet per trip CSV (_work/stage/), with our column names and parsed times. A value that does not parse
+becomes missing (counted for each file) instead of stopping the run. A full run empties _work/stage/ first, so files
+staged by an older version of this code are never mixed in."""
 import csv, shutil, sys
 from pathlib import Path
-import duckdb
+
+import pandas as pd
 
 from src.utils import paths
 ROOT = paths.DIVVY
 CSV, STAGE = ROOT / "_work" / "csv", ROOT / "_work" / "stage"
 STAGE.mkdir(parents=True, exist_ok=True)
 
-FMTS = ("['%Y-%m-%d %H:%M:%S', '%Y-%m-%d %H:%M:%S.%f', '%Y-%m-%d %H:%M', "
-        "'%m/%d/%Y %H:%M:%S', '%m/%d/%Y %H:%M']")
-
-# lower-cased source header -> harmonised role
-POST = {
-    "ride_id": "trip_id", "rideable_type": "rtype", "started_at": "start", "ended_at": "end",
-    "start_station_name": "ssname", "start_station_id": "ssid",
-    "end_station_name": "esname", "end_station_id": "esid",
-    "start_lat": "slat", "start_lng": "slng", "end_lat": "elat", "end_lng": "elng",
-    "member_casual": "utype",
-}
+COLUMNS = ["trip_id", "started_at", "ended_at", "duration_s", "start_station_id", "start_station_name",
+           "end_station_id", "end_station_name", "start_lat", "start_lng", "end_lat", "end_lng", "rider",
+           "rideable_type", "source_file"]
 
 
-def read_header(p):
-    """The header row of a CSV file."""
-    with open(p, newline="", encoding="utf-8-sig") as f:
-        return next(csv.reader(f))
+def ride_seconds(start: pd.Series, end: pd.Series) -> pd.Series:
+    """Ride time in seconds. The times are Chicago clock times, so a ride across a daylight-saving change is counted
+    with its true length."""
+    local = lambda t: t.dt.tz_localize("America/Chicago", ambiguous="NaT", nonexistent="NaT")
+    return (local(end) - local(start)).dt.total_seconds()
 
 
-def q(c):
-    """Quote a column name for DuckDB SQL."""
-    return '"' + c.replace('"', '""') + '"'
-
-
-def build_sql(p, header, source):
-    """SQL that reads one trip CSV as text, maps its header to the harmonised columns and parses each field."""
-    role = {}
-    for h in header:
-        if h.strip().lower() not in POST:
-            raise ValueError(f"unmapped column {h!r} in {p.name}")
-        role[POST[h.strip().lower()]] = q(h)
-    s = lambda r: f"nullif(trim({role[r]}), '')"                       # trimmed string, empty -> NULL
-    d = lambda r: f"try_cast(nullif(trim({role[r]}), '') AS DOUBLE)"
-    started = f"try_strptime(trim({role['start']}), {FMTS})"
-    ended = f"try_strptime(trim({role['end']}), {FMTS})"
-    colspec = "{" + ", ".join(f"'{h.replace(chr(39), chr(39)*2)}': 'VARCHAR'" for h in header) + "}"
-    return f"""
-    SELECT
-      {s('trip_id')} AS trip_id,
-      {started} AS started_at,
-      {ended} AS ended_at,
-      epoch(timezone('America/Chicago', {ended})) - epoch(timezone('America/Chicago', {started})) AS duration_s,
-      {s('ssid')} AS start_station_id,
-      {s('ssname')} AS start_station_name,
-      {s('esid')} AS end_station_id,
-      {s('esname')} AS end_station_name,
-      {d('slat')} AS start_lat, {d('slng')} AS start_lng,
-      {d('elat')} AS end_lat, {d('elng')} AS end_lng,
-      CASE lower({s('utype')}) WHEN 'member' THEN 'member' WHEN 'casual' THEN 'casual' ELSE NULL END AS rider,
-      {s('rtype')} AS rideable_type,
-      '{source}' AS source_file
-    FROM read_csv('{p}', header=true, columns={colspec}, delim=',', quote='"',
-                  escape='"', strict_mode=false, null_padding=true, ignore_errors=false,
-                  parallel=true)
-    """
+def stage(path: Path, source: str) -> pd.DataFrame:
+    """One trip CSV with the columns of the trip table."""
+    t = pd.read_csv(path, dtype=str).rename(columns={"ride_id": "trip_id", "member_casual": "rider"})
+    t = t.apply(lambda col: col.str.strip()).replace("", None)
+    for c in ["started_at", "ended_at"]:
+        t[c] = pd.to_datetime(t[c], format="ISO8601", errors="coerce")
+    for c in ["start_lat", "start_lng", "end_lat", "end_lng"]:
+        t[c] = pd.to_numeric(t[c], errors="coerce")
+    t["duration_s"] = ride_seconds(t.started_at, t.ended_at)
+    t["rider"] = t.rider.str.lower().where(t.rider.str.lower().isin(["member", "casual"]))
+    t["source_file"] = source
+    return t[COLUMNS]
 
 
 def main(only=None):
@@ -73,21 +43,18 @@ def main(only=None):
     if only is None:
         shutil.rmtree(STAGE)
         STAGE.mkdir()
-    con = duckdb.connect()
-    con.execute("SET memory_limit='3GB'; SET threads=3; SET TimeZone='America/Chicago'")
     for r in csv.DictReader(open(ROOT / "_work" / "survey.csv")):
         if r["role"] != "trips":
             continue
-        p = CSV / Path(r["zip"]).stem / r["file"]
-        if only and only not in p.name:
-            continue
         # NB: the zip stem is part of both names because a zip can hold a CSV named after another month.
         zstem = Path(r["zip"]).stem
-        out = STAGE / f"{zstem}__{p.stem}.parquet"
-        sql = build_sql(p, read_header(p), f"{zstem}/{p.name}")
-        con.execute(f"COPY ({sql}) TO '{out}' (FORMAT parquet, COMPRESSION zstd)")
-        n, bad = con.execute(f"SELECT count(*), count(*) FILTER (started_at IS NULL OR ended_at IS NULL) FROM '{out}'").fetchone()
-        print(f"{zstem:30s} rows={n:>9,d} (file {int(r['nlines']) - 1:>9,d}) bad times={bad}", flush=True)
+        p = CSV / zstem / r["file"]
+        if only and only not in p.name:
+            continue
+        t = stage(p, f"{zstem}/{p.name}")
+        t.to_parquet(STAGE / f"{zstem}__{p.stem}.parquet", compression="zstd", index=False)
+        bad = (t.started_at.isna() | t.ended_at.isna()).sum()
+        print(f"{zstem:30s} rows={len(t):>9,d} (file {int(r['nlines']) - 1:>9,d}) bad times={bad}", flush=True)
 
 
 if __name__ == "__main__":

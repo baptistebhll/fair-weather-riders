@@ -18,7 +18,7 @@ Together they answer one question: will you take a Divvy today?
 | Chicago ride-hail trips (TNP) | Uber and Lyft trips, to see whether riders lost to rain take cars (RQ1). The portal counts them per 15 minutes for us. | Data Portal, Socrata API | counts per 15 minutes, April–June 2024 so far (under 1 MB) |
 
 ## Methods
-We use January 2021 to May 2025, the only stretch in which Divvy kept one set of station IDs: it changed them in December 2020 and again in June 2025. That is 24.3 million trips in 53 monthly files, about 2 GB. Divvy's file listing stops at November 2024, so we fetch the later months by name. The trips go into one table, split by month, which DuckDB queries without loading it into memory. A station is its ID; about 0.3% of trip ends sit on an ID shared by two places, and we ignore them. Every year gets the same filters: rides of 60 s to 24 h, no test stations.
+We use January 2021 to May 2025, the only stretch in which Divvy kept one set of station IDs: it changed them in December 2020 and again in June 2025. That is 24.3 million trips in 53 monthly files, about 2 GB. Divvy's file listing stops at November 2024, so we fetch the later months by name. The trips are stored as one file per month, and each step reads one month at a time or only the columns it needs. A station is its ID; about 0.3% of trip ends sit on an ID shared by two places, and we ignore them. Every year gets the same filters: rides of 60 s to 24 h, no test stations.
 
 Each estimate comes with a 95% confidence interval:
 - RQ1 is an event study. A rain onset is the first wet minute at Midway or O'Hare after two dry hours. We compare Divvy and ride-hail counts per 15 minutes with rain-free bins at the same clock time, day type and month, and average over storms.

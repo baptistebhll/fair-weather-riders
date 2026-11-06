@@ -1,55 +1,41 @@
-"""Step 3: the trip table, data/processed/divvy/trips/year=YYYY/month=MM/*.parquet: trips started in paths.WINDOW, one row
-per trip id (dup_table). The folder is rewritten from scratch, so months from an older build or window never linger."""
+"""Step 3: the trip table, one file per month in data/processed/divvy/trips/ (2021-01.parquet, ...): the trips that
+started in that month of paths.WINDOW, one row per trip id. The folder is rewritten from scratch, so months from an
+older build or window never linger."""
 import shutil
 
-import duckdb
+import pandas as pd
 
 from src.utils import paths
-ROOT = paths.DIVVY
-W = ROOT / "_work"
-OUT = ROOT / "trips"
+
+STAGE = paths.DIVVY / "_work" / "stage"
 
 
-def con():
-    """DuckDB connection on the trip build database (_work/build.duckdb)."""
-    c = duckdb.connect(str(W / "build.duckdb"))
-    c.execute("SET memory_limit='3GB'; SET threads=3; SET TimeZone='America/Chicago'; "
-              f"SET temp_directory='{W / 'tmp'}'; SET preserve_insertion_order=false")
-    return c
+def months_in(f) -> set:
+    """The months in which the trips of a staged file start. A monthly file also holds a few trips of the month before."""
+    return set(pd.read_parquet(f, columns=["started_at"]).started_at.dt.to_period("M").dropna())
 
 
-def dup_table(c):
-    """Trip ids that occur more than once across the staged files: trips exported in two monthly files. Keep one row per
-    trip_id, preferring duration_s >= 0, then the later source file."""
-    c.execute(f"""
-    CREATE OR REPLACE TABLE dup_ids AS
-      SELECT trip_id FROM read_parquet('{W / 'stage'}/*.parquet') GROUP BY trip_id HAVING count(*) > 1""")
-    c.execute(f"""
-    CREATE OR REPLACE TABLE dup_keep AS
-      SELECT * EXCLUDE (rn) FROM (
-        SELECT t.*, row_number() OVER (PARTITION BY t.trip_id
-                  ORDER BY (t.duration_s < 0), t.source_file DESC, t.started_at) rn
-        FROM read_parquet('{W / 'stage'}/*.parquet') t SEMI JOIN dup_ids USING (trip_id)
-      ) WHERE rn = 1""")
+def one_row_per_trip(t: pd.DataFrame) -> pd.DataFrame:
+    """A trip exported in two monthly files appears twice (211 trips, always within one month). Keep the copy with a
+    non-negative duration, else the one from the later file."""
+    t = t.assign(negative=t.duration_s < 0)
+    t = t.sort_values(["negative", "source_file", "started_at"], ascending=[True, False, True])
+    return t.drop_duplicates("trip_id").drop(columns="negative")
 
 
-def build(c):
-    """Write the trips of the window to trips/year=/month=/, replacing the folder."""
-    shutil.rmtree(OUT, ignore_errors=True)
-    c.execute(f"""
-    COPY (
-      SELECT *, year(started_at) AS year, month(started_at) AS month
-      FROM (SELECT * FROM read_parquet('{W / 'stage'}/*.parquet') s
-            WHERE NOT EXISTS (SELECT 1 FROM dup_ids d WHERE d.trip_id = s.trip_id)
-            UNION ALL SELECT * FROM dup_keep)
-      WHERE started_at >= TIMESTAMP '{paths.WINDOW[0]}' AND started_at < TIMESTAMP '{paths.WINDOW[1]}'
-      ORDER BY started_at
-    ) TO '{OUT}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (year, month),
-                  FILENAME_PATTERN 'trips_{{i}}', ROW_GROUP_SIZE 122880)""")
+def main():
+    """Write one file per month of the window."""
+    shutil.rmtree(paths.TRIPS, ignore_errors=True)
+    paths.TRIPS.mkdir(parents=True)
+    files = sorted(STAGE.glob("*.parquet"))
+    contains = {f: months_in(f) for f in files}
+    first, last = pd.Period(paths.WINDOW[0], "M"), pd.Period(paths.WINDOW[1], "M") - 1
+    for m in pd.period_range(first, last):
+        t = pd.concat([pd.read_parquet(f) for f in files if m in contains[f]])
+        t = one_row_per_trip(t[t.started_at.dt.to_period("M") == m]).sort_values("started_at")
+        t.assign(year=m.year, month=m.month).to_parquet(paths.TRIPS / f"{m}.parquet", compression="zstd", index=False)
+        print(m, f"{len(t):,} trips", flush=True)
 
 
 if __name__ == "__main__":
-    c = con()
-    (W / "tmp").mkdir(exist_ok=True)
-    dup_table(c)
-    build(c)
+    main()

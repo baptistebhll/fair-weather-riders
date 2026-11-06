@@ -11,39 +11,38 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from src.data import divvy
+from src.data import weather_loop
 from src.data.trip_tables import SLIM
-from src.data.weather_loop import OUT as ERA5
 from src.models.fixed_effects import demean, drop_singletons, ivw, ols_cluster
 from src.utils import paths
 
-S2S = paths.RQ[2] / "trips_s2s.parquet"
 YEARS = range(2021, 2026)                                                  # 2025: April and May only
 GROUPS = [("classic", "member"), ("classic", "casual"), ("ebike", "member"), ("ebike", "casual")]
 MIN_TRIPS = 20_000                                                         # skip thinner year x group cells
 HEAD_BINS = [k for k in range(-9, 10) if k != 0]
 SPECS = {"main": ["head"], "placebo": ["head_p"], "bins": [f"b{k}" for k in HEAD_BINS]}
-SAMPLE_SQL = """bike <> 'scooter' AND NOT s_rack AND NOT e_rack AND month BETWEEN 4 AND 10
-    AND hour(started_at) BETWEEN 6 AND 22 AND skey IS NOT NULL AND ekey IS NOT NULL AND skey <> ekey
-    AND km BETWEEN 1 AND 10 AND dur_s BETWEEN 60 AND 7200 AND dur_s / 60 < 4 * km + 20"""
 
 
-def build_s2s(c):
-    """Write the station-to-station trips of the sample."""
-    paths.out(2)
-    c.execute(f"""COPY (SELECT started_at, dur_s, rider, bike, skey, ekey, bear, year FROM read_parquet('{SLIM}')
-                  WHERE {SAMPLE_SQL}) TO '{S2S}' (FORMAT parquet, COMPRESSION zstd)""")
+def sample(year: int) -> pd.DataFrame:
+    """Station-to-station trips of one year that make a fair route comparison: classic bikes or e-bikes between two
+    different docking stations 1-10 km apart, April-October, 06-22 h, without a long detour."""
+    t = pd.read_parquet(SLIM, filters=[("year", "=", year)])
+    keep = ((t.bike != "scooter") & ~t.s_rack & ~t.e_rack & t.month.between(4, 10)
+            & t.started_at.dt.hour.between(6, 22) & t.skey.notna() & t.ekey.notna() & (t.skey != t.ekey)
+            & t.km.between(1, 10) & t.dur_s.between(60, 7200) & (t.dur_s / 60 < 4 * t.km + 20))
+    return t[keep]
 
 
-def load_trips(c, year: int, bike: str, rider: str) -> pd.DataFrame:
-    """One year x bike x rider with the headwind of the start hour (head) and of the same hour one week later (head_p)."""
-    return c.sql(f"""
-    WITH w AS (SELECT time_local hr, wind_speed_10m ws, wind_direction_10m wd FROM '{ERA5}')
-    SELECT t.skey, t.ekey, epoch(date_trunc('hour', t.started_at))::BIGINT hr, ln(t.dur_s) ld,
-           w.ws * cos(radians(t.bear - w.wd)) head, p.ws * cos(radians(t.bear - p.wd)) head_p
-    FROM '{S2S}' t JOIN w ON w.hr = date_trunc('hour', t.started_at)
-    JOIN w p ON p.hr = date_trunc('hour', t.started_at) + INTERVAL 7 DAY
-    WHERE t.year = {year} AND t.bike = '{bike}' AND t.rider = '{rider}'""").df()
+def with_wind(t: pd.DataFrame, w: pd.DataFrame) -> pd.DataFrame:
+    """Trips with the headwind of their start hour (head) and of the same hour one week later (head_p, the placebo).
+    w: hourly weather with columns hr, ws (wind speed) and wd (direction it blows from)."""
+    d = t.assign(hr=t.started_at.dt.floor("h")).merge(w, on="hr")
+    d = d.merge(w.assign(hr=w.hr - pd.Timedelta(days=7)), on="hr", suffixes=("", "_p"))
+    d["head"] = d.ws * np.cos(np.radians(d.bear - d.wd))
+    d["head_p"] = d.ws_p * np.cos(np.radians(d.bear - d.wd_p))
+    d["ld"] = np.log(d.dur_s.astype(float))
+    d["hr"] = d.hr.astype("datetime64[s]").astype("int64")                  # seconds, so hr // 86400 is the date
+    return d[["skey", "ekey", "hr", "ld", "head", "head_p"]]
 
 
 def fit(d: pd.DataFrame) -> list[dict]:
@@ -102,17 +101,17 @@ def plot_symmetry(pooled: pd.DataFrame):
 
 
 def main():
-    """Build the sample, fit the models and write the pooled table."""
-    build_s2s(divvy.con(memory_limit="4GB", threads=3, fresh=True))
-    c = divvy.duck(memory_limit="4GB", threads=3)
+    """Fit the models year by year and write the pooled table."""
+    w = weather_loop.load()[["time_local", "wind_speed_10m", "wind_direction_10m"]].set_axis(["hr", "ws", "wd"], axis=1)
     fits = []
-    for bike, rider in GROUPS:
-        for y in YEARS:
-            d = load_trips(c, y, bike, rider)
+    for y in YEARS:
+        s = sample(y)
+        for bike, rider in GROUPS:
+            d = with_wind(s[(s.bike == bike) & (s.rider == rider)], w)
             if len(d) >= MIN_TRIPS:
                 fits += [dict(r, bike=bike, rider=rider, year=y) for r in fit(d)]
     pooled = pool_fits(fits)
-    pooled.to_csv(paths.RQ[2] / "slowdown_pooled.csv", index=False)
+    pooled.to_csv(paths.out(2) / "slowdown_pooled.csv", index=False)
     print(summary_table(pooled).to_string())
 
 

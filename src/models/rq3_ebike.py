@@ -11,9 +11,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from src.data import divvy
+from src.data import weather_loop
 from src.data.trip_tables import SLIM
-from src.data.weather_loop import OUT as ERA5
 from src.models.fixed_effects import demean, ivw, ols_cluster
 from src.utils import paths
 
@@ -22,16 +21,19 @@ TBINS = [-15, -10, -5, 0, 5, 10, 20, 25, 30]  # 5 C bins of hourly temperature, 
 TERMS = [f"t{b:+d}" for b in TBINS] + ["rain_0.1-0.5", "rain_0.5-2", "rain_2+", "snow"]
 
 
-def cells(c, year: int) -> pd.DataFrame:
-    """Departure cells of one year with the weather of their hour. Hours 06-23, so a cell's date is its service day."""
-    return c.sql(f"""
-    WITH x AS (SELECT skey k, started_at::DATE sd, hour(started_at) hr, month, isodow(started_at) >= 6 wkend, rider,
-                      count(*) dep, count(*) FILTER (WHERE bike = 'ebike') dep_e
-               FROM read_parquet('{SLIM}')
-               WHERE year = {year} AND skey IS NOT NULL AND NOT s_rack AND bike IN ('classic', 'ebike')
-                 AND hour(started_at) BETWEEN 6 AND 23 GROUP BY ALL)
-    SELECT x.*, w.temperature_2m t, w.rain r, w.snowfall s
-    FROM x JOIN read_parquet('{ERA5}') w ON w.time_local = x.sd + INTERVAL (x.hr) HOUR""").df()
+def cells(year: int, w: pd.DataFrame) -> pd.DataFrame:
+    """Departure cells of one year (docking station k x date sd x hour hr x weekend x rider: departures dep, of which
+    e-bikes dep_e) with the weather of their hour. Hours 06-23, so a cell's date is its service day.
+    w: hourly weather with columns time_local, t (C), r (rain mm/h) and s (snowfall)."""
+    cols = ["started_at", "month", "rider", "bike", "skey", "s_rack"]
+    d = pd.read_parquet(SLIM, filters=[("year", "=", year)], columns=cols)
+    d = d[d.skey.notna() & ~d.s_rack & d.bike.isin(["classic", "ebike"]) & d.started_at.dt.hour.between(6, 23)]
+    t = d.started_at
+    d = d.assign(k=d.skey, sd=t.dt.normalize(), hr=t.dt.hour, wkend=t.dt.dayofweek >= 5, ebike=d.bike == "ebike")
+    x = d.groupby(["k", "sd", "hr", "month", "wkend", "rider"], dropna=False, observed=True).agg(
+        dep=("ebike", "size"), dep_e=("ebike", "sum")).reset_index()
+    x["time_local"] = x.sd + pd.to_timedelta(x.hr, unit="h")
+    return x.merge(w, on="time_local")
 
 
 def feats(d: pd.DataFrame) -> pd.DataFrame:
@@ -93,8 +95,9 @@ def plot_temperature(pooled: pd.DataFrame):
 
 def main():
     """Fit the choice model per year and rider type, pool over years and write the table."""
-    c = divvy.duck(memory_limit="4GB", threads=3)
-    pooled = pool(pd.DataFrame([r for y in YEARS for r in fit(cells(c, y), y)]))
+    w = weather_loop.load().rename(columns={"temperature_2m": "t", "rain": "r", "snowfall": "s"})
+    w = w[["time_local", "t", "r", "s"]]
+    pooled = pool(pd.DataFrame([r for y in YEARS for r in fit(cells(y, w), y)]))
     pooled.to_csv(paths.out(3) / "choice_pooled.csv", index=False)
     print(summary(pooled).to_string())
 

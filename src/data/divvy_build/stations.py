@@ -1,7 +1,6 @@
 """Step 4: the stations of January 2021 to May 2025, the period with a single station-ID system, so one ID is one station
 (about 0.3% of trip ends sit on an ID shared by two places or on a second ID of the same place; we ignore them).
 Outputs in data/processed/divvy/: stations.parquet and hourly_counts.parquet (trips per hour x rider x bike type)."""
-import glob
 import pandas as pd
 
 from src.utils import paths
@@ -25,8 +24,8 @@ def station_ends(t):
 def main():
     """Read the trips month by month, then write the two tables."""
     ends, hours = [], []
-    for f in sorted(glob.glob(paths.TRIPS_GLOB)):
-        t = pd.read_parquet(f).drop(columns=["year", "month"], errors="ignore")
+    for f in sorted(paths.TRIPS.glob("*.parquet")):
+        t = pd.read_parquet(f).drop(columns=["year", "month"])
         ends.append(station_ends(t))
         hours.append(t.groupby([t.started_at.dt.floor("h").rename("hour"), "rider", "rideable_type"], dropna=False)
                       .size().rename("trips").reset_index())
