@@ -1,5 +1,5 @@
-"""Step 1: unzip every trip zip into _work/csv/ and write _work/survey.csv (header, line count and guessed role of each
-file)."""
+"""Step 1: unzip the trip zips of paths.WINDOW into _work/csv/ and write _work/survey.csv (header, line count and guessed
+role of each file). Other zips in data/raw/divvy/ are ignored."""
 import zipfile, csv, subprocess
 from pathlib import Path
 
@@ -9,7 +9,7 @@ RAW, CSV = paths.DIVVY_RAW, ROOT / "_work" / "csv"
 CSV.mkdir(parents=True, exist_ok=True)
 
 rows = []
-for z in sorted(RAW.glob("*.zip")):
+for z in sorted(z for z in RAW.glob("*.zip") if paths.in_window(z.name)):
     out = CSV / z.stem
     with zipfile.ZipFile(z) as zf:
         for m in zf.infolist():

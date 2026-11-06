@@ -20,7 +20,7 @@ DIVVY = PROCESSED / "divvy"            # trip table and station table
 DIVVY_WORK = DIVVY / "_work"           # build cache (staged CSV -> parquet), can be deleted
 TRIPS_GLOB = str(DIVVY / "trips" / "*" / "*" / "*.parquet")
 TABLES = PROCESSED / "tables"          # shared analysis tables (weather panels, slim trip tables)
-WINDOW = ("2021-01-01", "2025-06-01")  # one station-ID system: start included, end excluded
+WINDOW = ("2021-01-01", "2025-06-01")  # one station-ID system: start included, end excluded (both on the 1st)
 
 RQ = {
     1: PROCESSED / "rq1_rain",
@@ -34,6 +34,12 @@ def out(rq: int) -> Path:
     p = RQ[rq]
     p.mkdir(parents=True, exist_ok=True)
     return p
+
+
+def in_window(name: str) -> bool:
+    """True if a name starting with YYYYMM, like the monthly zip 202407-divvy-tripdata.zip, is a month of WINDOW."""
+    first, end = (d[:7].replace("-", "") for d in WINDOW)
+    return name[:6].isdigit() and first <= name[:6] < end
 
 
 def ensure(*dirs: Path) -> None:

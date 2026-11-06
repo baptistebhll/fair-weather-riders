@@ -22,11 +22,12 @@ def listed():
         else: break
     return {k: int(s) for k, _, s in keys if k.endswith(".zip")}
 
-def probe(start="202412", end="202505"):
-    """Monthly zips missing from the listing, found by asking for each file name: {key: size}."""
+def probe(start="202412"):
+    """Monthly zips missing from the listing, up to the end of paths.WINDOW, found by asking for each file name:
+    {key: size}."""
     out = {}
     y, m = int(start[:4]), int(start[4:])
-    while f"{y}{m:02d}" <= end:
+    while f"{y}{m:02d}" < paths.WINDOW[1][:7].replace("-", ""):
         k = f"{y}{m:02d}-divvy-tripdata.zip"
         r = requests.head(BASE + k, timeout=30)
         if r.status_code == 200:
@@ -73,8 +74,7 @@ def get(k, size):
 
 if __name__ == "__main__":
     L = listed(); P = probe()
-    first, last = paths.WINDOW[0][:7].replace("-", ""), "202505"
-    allk = {k: n for k, n in {**L, **P}.items() if first <= k[:6] <= last}
+    allk = {k: n for k, n in {**L, **P}.items() if paths.in_window(k)}
     manifest = []
     def job(k):
         st = get(k, allk[k])

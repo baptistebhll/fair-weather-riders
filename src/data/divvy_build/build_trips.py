@@ -1,5 +1,7 @@
 """Step 3: the trip table, data/processed/divvy/trips/year=YYYY/month=MM/*.parquet: trips started in paths.WINDOW, one row
-per trip id (dup_table)."""
+per trip id (dup_table). The folder is rewritten from scratch, so months from an older build or window never linger."""
+import shutil
+
 import duckdb
 
 from src.utils import paths
@@ -32,8 +34,8 @@ def dup_table(c):
 
 
 def build(c):
-    """Write the trips of the window to trips/year=/month=/."""
-    OUT.mkdir(parents=True, exist_ok=True)
+    """Write the trips of the window to trips/year=/month=/, replacing the folder."""
+    shutil.rmtree(OUT, ignore_errors=True)
     c.execute(f"""
     COPY (
       SELECT *, year(started_at) AS year, month(started_at) AS month
@@ -42,7 +44,7 @@ def build(c):
             UNION ALL SELECT * FROM dup_keep)
       WHERE started_at >= TIMESTAMP '{paths.WINDOW[0]}' AND started_at < TIMESTAMP '{paths.WINDOW[1]}'
       ORDER BY started_at
-    ) TO '{OUT}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (year, month), OVERWRITE_OR_IGNORE,
+    ) TO '{OUT}' (FORMAT parquet, COMPRESSION zstd, PARTITION_BY (year, month),
                   FILENAME_PATTERN 'trips_{{i}}', ROW_GROUP_SIZE 122880)""")
 
 

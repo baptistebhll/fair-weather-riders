@@ -1,6 +1,7 @@
 """Step 2: one harmonised parquet per trip CSV (_work/stage/). Every column is read as text and parsed with
-try_strptime / try_cast, so a parse failure gives NULL (counted for each file) instead of stopping the run."""
-import csv, sys
+try_strptime / try_cast, so a parse failure gives NULL (counted for each file) instead of stopping the run. A full run
+empties _work/stage/ first, so files staged by an older version of this code are never mixed in."""
+import csv, shutil, sys
 from pathlib import Path
 import duckdb
 
@@ -67,7 +68,11 @@ def build_sql(p, header, source):
 
 
 def main(only=None):
-    """Stage every trip CSV listed in the survey into _work/stage/ and print the parse failures."""
+    """Stage every trip CSV listed in the survey into _work/stage/ and print the parse failures. With `only`, restage
+    the CSVs whose name contains it and leave the other staged files alone."""
+    if only is None:
+        shutil.rmtree(STAGE)
+        STAGE.mkdir()
     con = duckdb.connect()
     con.execute("SET memory_limit='3GB'; SET threads=3; SET TimeZone='America/Chicago'")
     for r in csv.DictReader(open(ROOT / "_work" / "survey.csv")):
@@ -80,8 +85,7 @@ def main(only=None):
         zstem = Path(r["zip"]).stem
         out = STAGE / f"{zstem}__{p.stem}.parquet"
         sql = build_sql(p, read_header(p), f"{zstem}/{p.name}")
-        if not out.exists():
-            con.execute(f"COPY ({sql}) TO '{out}' (FORMAT parquet, COMPRESSION zstd)")
+        con.execute(f"COPY ({sql}) TO '{out}' (FORMAT parquet, COMPRESSION zstd)")
         n, bad = con.execute(f"SELECT count(*), count(*) FILTER (started_at IS NULL OR ended_at IS NULL) FROM '{out}'").fetchone()
         print(f"{zstem:30s} rows={n:>9,d} (file {int(r['nlines']) - 1:>9,d}) bad times={bad}", flush=True)
 
