@@ -1,58 +1,34 @@
-"""Read the harmonised Divvy trips (built by src/data/divvy_build/) through DuckDB: `con()` gives a connection with the
-views trips, stations and hourly_counts. Times are naive local Chicago time, as published."""
+"""Read the Divvy trips built by src/data/divvy_build/: one parquet file per month in data/processed/divvy/trips/, plus
+the station table and the hourly counts. Times are naive local Chicago time, as published."""
 from __future__ import annotations
 
-import duckdb
+from pathlib import Path
+
 import pandas as pd
 
 from src.utils import paths
 
-_CON: duckdb.DuckDBPyConnection | None = None
-SMALL = ("stations", "hourly_counts")
+
+def trip_files() -> list[Path]:
+    """The monthly trip files, oldest first."""
+    return sorted(paths.TRIPS.glob("*.parquet"))
 
 
-def duck(memory_limit: str = "4GB", threads: int = 4, temp_dir=None) -> duckdb.DuckDBPyConnection:
-    """A fresh DuckDB connection with memory and thread limits and the Chicago time zone."""
-    c = duckdb.connect()
-    c.execute(f"SET memory_limit='{memory_limit}'; SET threads={int(threads)}; "
-              "SET TimeZone='America/Chicago'; SET preserve_insertion_order=false")
-    if temp_dir is not None:
-        c.execute(f"SET temp_directory='{temp_dir}'")
-    return c
+def month(year: int, month: int, columns: list[str] | None = None) -> pd.DataFrame:
+    """The trips that started in one month."""
+    return pd.read_parquet(paths.TRIPS / f"{year}-{month:02d}.parquet", columns=columns)
 
 
-def register(c: duckdb.DuckDBPyConnection) -> duckdb.DuckDBPyConnection:
-    """Create the views trips, stations and hourly_counts on connection c."""
-    c.execute(f"CREATE OR REPLACE VIEW trips AS SELECT * FROM read_parquet('{paths.TRIPS_GLOB}', "
-              "hive_partitioning=true)")
-    for name in SMALL:
-        p = paths.DIVVY / f"{name}.parquet"
-        if p.exists():
-            c.execute(f"CREATE OR REPLACE VIEW {name} AS SELECT * FROM read_parquet('{p}')")
-    return c
-
-
-def con(memory_limit: str = "4GB", threads: int = 4, fresh: bool = False) -> duckdb.DuckDBPyConnection:
-    """Shared DuckDB connection with the trip views registered."""
-    global _CON
-    if _CON is not None and not fresh:
-        return _CON
-    c = register(duck(memory_limit, threads))
-    if not fresh:
-        _CON = c
-    return c
-
-
-def _small(name: str) -> pd.DataFrame:
-    """One of the small derived tables in data/processed/divvy/."""
-    return pd.read_parquet(paths.DIVVY / f"{name}.parquet")
+def trips(columns: list[str], years=None) -> pd.DataFrame:
+    """A few columns of every trip, or of the given years only. Ask for few columns: there are 24 million trips."""
+    return pd.read_parquet(paths.TRIPS, columns=columns, filters=[("year", "in", list(years))] if years else None)
 
 
 def stations() -> pd.DataFrame:
     """One row per station."""
-    return _small("stations")
+    return pd.read_parquet(paths.DIVVY / "stations.parquet")
 
 
 def hourly_counts() -> pd.DataFrame:
     """City-wide trips per local hour x rider x rideable type."""
-    return _small("hourly_counts")
+    return pd.read_parquet(paths.DIVVY / "hourly_counts.parquet")

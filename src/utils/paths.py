@@ -18,7 +18,7 @@ PORTAL_RAW = RAW / "portal"
 
 DIVVY = PROCESSED / "divvy"            # trip table and station table
 DIVVY_WORK = DIVVY / "_work"           # build cache (staged CSV -> parquet), can be deleted
-TRIPS_GLOB = str(DIVVY / "trips" / "*" / "*" / "*.parquet")
+TRIPS = DIVVY / "trips"               # one parquet file per month: 2021-01.parquet, ...
 TABLES = PROCESSED / "tables"          # shared analysis tables (weather panels, slim trip tables)
 WINDOW = ("2021-01-01", "2025-06-01")  # one station-ID system: start included, end excluded (both on the 1st)
 

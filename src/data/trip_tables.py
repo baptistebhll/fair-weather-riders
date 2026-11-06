@@ -1,33 +1,45 @@
-"""Every trip of 60 s to 24 h with its bike class and station-to-station distance and bearing:
-tables/trips_slim.parquet, shared by RQ2 and RQ3.
+"""Every trip of 60 s to 24 h with its bike class and station-to-station distance and bearing, one file per month in
+tables/trips_slim/, shared by RQ2 and RQ3.
 
-Run from the repository root:  python -m src.data.trip_tables      (~1 min)"""
+Run from the repository root:  python -m src.data.trip_tables"""
 from __future__ import annotations
 
-from src.data import divvy
-from src.utils import paths
-from src.utils.geo import bearing_sql, hav_sql
+import shutil
 
-SLIM = paths.TABLES / "trips_slim.parquet"
+import pandas as pd
+
+from src.data import divvy
+from src.utils import geo, paths
+
+SLIM = paths.TABLES / "trips_slim"
+BIKE = {"classic_bike": "classic", "docked_bike": "classic", "electric_bike": "ebike"}   # anything else is a scooter
+
+
+def slim(t: pd.DataFrame, st: pd.DataFrame) -> pd.DataFrame:
+    """One month of trips with bike class, distance (km) and bearing between the two stations. Trips from or to a test
+    station are left out; dockless ends have no station, so no distance."""
+    t = t[t.duration_s.between(60, 86400)]
+    a, b = st.reindex(t.start_station_id), st.reindex(t.end_station_id)       # the start and end station of each trip
+    lat1, lng1, lat2, lng2 = (x.to_numpy(float) for x in (a.lat, a.lng, b.lat, b.lng))
+    out = pd.DataFrame({
+        "started_at": t.started_at.to_numpy(), "dur_s": t.duration_s.to_numpy("float32"), "rider": t.rider.to_numpy(),
+        "bike": t.rideable_type.map(BIKE).fillna("scooter").to_numpy(),
+        "skey": t.start_station_id.to_numpy(), "ekey": t.end_station_id.to_numpy(),
+        "km": geo.distance_km(lat1, lng1, lat2, lng2).astype("float32"),
+        "bear": geo.bearing(lat1, lng1, lat2, lng2).astype("float32"),
+        "s_rack": a.is_public_rack.fillna(False).to_numpy(bool), "e_rack": b.is_public_rack.fillna(False).to_numpy(bool),
+        "year": t.year.to_numpy(), "month": t.month.to_numpy()})
+    test = a.is_test.fillna(False).to_numpy(bool) | b.is_test.fillna(False).to_numpy(bool)
+    return out[~test]
 
 
 def build():
-    """Write tables/trips_slim.parquet; test stations are left out, dockless ends have no station."""
-    c = divvy.con(memory_limit="6GB", threads=4)
-    paths.ensure(paths.TABLES)
-    c.execute(f"""
-    COPY (
-      SELECT t.started_at, t.duration_s::FLOAT AS dur_s, t.rider,
-             CASE WHEN rideable_type IN ('docked_bike','classic_bike') THEN 'classic'
-                  WHEN rideable_type='electric_bike' THEN 'ebike' ELSE 'scooter' END AS bike,
-             t.start_station_id AS skey, t.end_station_id AS ekey,
-             ({hav_sql('a.lat', 'a.lng', 'b.lat', 'b.lng')})::FLOAT AS km,
-             ({bearing_sql('a.lat', 'a.lng', 'b.lat', 'b.lng')})::FLOAT AS bear,
-             coalesce(a.is_public_rack, false) AS s_rack, coalesce(b.is_public_rack, false) AS e_rack, t.year, t.month
-      FROM trips t LEFT JOIN stations a ON a.station_id = t.start_station_id
-                   LEFT JOIN stations b ON b.station_id = t.end_station_id
-      WHERE t.duration_s BETWEEN 60 AND 86400 AND NOT coalesce(a.is_test, false) AND NOT coalesce(b.is_test, false)
-    ) TO '{SLIM}' (FORMAT parquet, COMPRESSION zstd)""")
+    """Write tables/trips_slim/, one file per month."""
+    shutil.rmtree(SLIM, ignore_errors=True)
+    SLIM.mkdir(parents=True)
+    st = divvy.stations().set_index("station_id")
+    for f in divvy.trip_files():
+        slim(pd.read_parquet(f), st).to_parquet(SLIM / f.name, compression="zstd", index=False)
 
 
 if __name__ == "__main__":

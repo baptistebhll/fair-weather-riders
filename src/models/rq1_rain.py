@@ -16,7 +16,7 @@ from src.utils import paths
 
 YEARS = rain_1min.YEARS
 HOL = USFederalHolidayCalendar().holidays(paths.WINDOW[0], paths.WINDOW[1])
-BIKES = "rideable_type IN ('classic_bike', 'docked_bike', 'electric_bike')"
+BIKES = ["classic_bike", "docked_bike", "electric_bike"]                  # scooters are left out
 MODES = {"divvy": "Divvy", "rh": "ride-hail"}
 WINDOWS = [("-120 to -30", -8, -2), ("-30 to 0", -2, 0), ("0 to 15", 0, 1), ("15 to 30", 1, 2), ("30 to 60", 2, 4),
            ("60 to 120", 4, 8), ("120 to 240", 8, 16)]               # (minutes, lo, hi) in 15-min bins, lo <= j < hi
@@ -27,11 +27,13 @@ def pct(x):
     return 100 * np.expm1(x)
 
 
-def divvy_counts(c) -> pd.Series:
-    """City-wide Divvy starts per 15-min bin labelled like the ride-hail data: t covers [t - 7.5, t + 7.5) min."""
-    d = c.sql(f"""SELECT time_bucket(INTERVAL 15 MINUTE, started_at + INTERVAL 450 SECOND) AS t, count(*) AS n FROM trips
-                  WHERE year IN {YEARS} AND month BETWEEN 3 AND 11 AND {BIKES} GROUP BY t ORDER BY t""").df()
-    return d.set_index("t").n
+def divvy_counts() -> pd.Series:
+    """City-wide Divvy starts per 15-min bin, March to November, labelled like the ride-hail data: t covers
+    [t - 7.5, t + 7.5) min."""
+    d = divvy.trips(["started_at", "month", "rideable_type"], years=YEARS)
+    d = d[d.month.between(3, 11) & d.rideable_type.isin(BIKES)]
+    t = (d.started_at + pd.Timedelta(minutes=7.5)).dt.floor("15min")
+    return t.value_counts().sort_index().rename_axis("t").rename("n")
 
 
 def clean_mask(wet: pd.Series, idx) -> np.ndarray:
@@ -126,7 +128,7 @@ def main():
     if not rain_1min.onsets_path().exists():
         rain_1min.build()
     wet = rain_1min.load_minutes(["wet"]).wet
-    P = panel(portal_tnp.load_city15(), divvy_counts(divvy.con(memory_limit="4GB", threads=3, fresh=True)), wet)
+    P = panel(portal_tnp.load_city15(), divvy_counts(), wet)
     on = rain_1min.load_onsets(YEARS)
     B = event_bins(P, on[on.t.dt.normalize().isin(set(P.day))])
     rng = np.random.default_rng(11)

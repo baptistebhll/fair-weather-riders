@@ -1,5 +1,5 @@
-"""Quality checks and descriptive tables for the notebook. Every function returns a pandas DataFrame from a DuckDB query
-over the trip table or from a small derived table. Nothing here changes the data."""
+"""Quality checks and descriptive tables for the notebook. Every function returns a pandas DataFrame computed from the
+trip table (a few columns, or one month at a time) or from a small derived table. Nothing here changes the data."""
 from __future__ import annotations
 
 import glob
@@ -22,33 +22,37 @@ def inventory(datasets: dict) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def schema(c) -> pd.DataFrame:
+def schema() -> pd.DataFrame:
     """Column names and types of the trip table."""
-    return c.sql("DESCRIBE SELECT * FROM trips").df()[["column_name", "column_type"]]
+    t = divvy.month(2024, 7)
+    return pd.DataFrame({"column_name": t.columns, "column_type": t.dtypes.astype(str).to_numpy()})
 
 
-def null_shares(c) -> pd.DataFrame:
-    """Share of missing values per column."""
-    cols = [r[0] for r in c.sql("DESCRIBE SELECT * FROM trips").fetchall()]
-    q = ", ".join(f'avg(("{x}" IS NULL)::DOUBLE) AS "{x}"' for x in cols)
-    return c.sql(f"SELECT {q} FROM trips").df().T.set_axis(["share_missing"], axis=1)
+def null_shares() -> pd.DataFrame:
+    """Share of missing values per column, counted one month at a time."""
+    n, missing = 0, 0
+    for f in divvy.trip_files():
+        t = pd.read_parquet(f)
+        n, missing = n + len(t), missing + t.isna().sum()
+    return (missing / n).to_frame("share_missing")
 
 
-def duration_quality(c) -> pd.DataFrame:
+def duration_quality() -> pd.DataFrame:
     """Per year: trips and odd durations."""
-    return c.sql("""
-        SELECT year, count(*) AS trips, count(*) FILTER (duration_s <= 0) AS non_positive,
-               count(*) FILTER (duration_s > 0 AND duration_s < 60) AS under_60s,
-               count(*) FILTER (duration_s > 86400) AS over_24h, round(median(duration_s) / 60, 1) AS median_min,
-               round(quantile_cont(duration_s, 0.99) / 60, 1) AS p99_min
-        FROM trips GROUP BY year ORDER BY year""").df()
+    d = divvy.trips(["year", "duration_s"])
+    s = d.duration_s
+    d = d.assign(non_positive=s <= 0, under_60s=(s > 0) & (s < 60), over_24h=s > 86400)
+    return d.groupby("year").agg(
+        trips=("duration_s", "size"), non_positive=("non_positive", "sum"), under_60s=("under_60s", "sum"),
+        over_24h=("over_24h", "sum"), median_min=("duration_s", lambda x: round(x.median() / 60, 1)),
+        p99_min=("duration_s", lambda x: round(x.quantile(0.99) / 60, 1))).reset_index()
 
 
-def duration_hist(c) -> pd.Series:
+def duration_hist() -> pd.Series:
     """Share of trips per whole minute of ride time, 0-120 min, after the 60 s - 24 h filter."""
-    d = c.sql("""SELECT floor(duration_s / 60) AS m, count(*) AS n FROM trips WHERE duration_s BETWEEN 60 AND 86400
-                 GROUP BY m ORDER BY m""").df().set_index("m").n
-    return d[d.index < 120] / d.sum()
+    s = divvy.trips(["duration_s"]).duration_s
+    n = (s[s.between(60, 86400)] // 60).value_counts().sort_index()
+    return n[n.index < 120] / n.sum()
 
 
 def daily_trips() -> pd.DataFrame:
@@ -105,9 +109,10 @@ def station_summary() -> pd.DataFrame:
             .sort_values("trips_started", ascending=False))
 
 
-def coordinate_precision(c, year: int = 2024) -> pd.DataFrame:
+def coordinate_precision(year: int = 2024) -> pd.DataFrame:
     """Dockless e-bike ends carry GPS rounded to 2 decimals (~1 km); station ends carry full coordinates."""
-    return c.sql(f"""
-        SELECT rideable_type, end_station_id IS NULL AS dockless_end, count(*) AS trips,
-               avg((round(end_lat, 2) = end_lat AND round(end_lng, 2) = end_lng)::DOUBLE) AS share_2_decimals
-        FROM trips WHERE year = {year} AND end_lat IS NOT NULL GROUP BY ALL ORDER BY ALL""").df()
+    t = divvy.trips(["rideable_type", "end_station_id", "end_lat", "end_lng"], years=[year]).dropna(subset=["end_lat"])
+    rounded = (t.end_lat.round(2) == t.end_lat) & (t.end_lng.round(2) == t.end_lng)
+    t = t.assign(dockless_end=t.end_station_id.isna(), share_2_decimals=rounded)
+    return t.groupby(["rideable_type", "dockless_end"]).agg(
+        trips=("share_2_decimals", "size"), share_2_decimals=("share_2_decimals", "mean")).reset_index()
