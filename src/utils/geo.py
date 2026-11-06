@@ -1,20 +1,14 @@
-"""Great-circle distance (km) and initial bearing (degrees, 0 = north, 90 = east) between two points. The arguments are
-numpy arrays (or plain numbers) of latitudes and longitudes in degrees."""
-import numpy as np
-
+"""Great-circle distance (km) and initial bearing (degrees, 0 = north, 90 = east) as DuckDB SQL expressions."""
 R_EARTH_KM = 6371.0
 
 
-def distance_km(lat1, lng1, lat2, lng2):
-    """Great-circle (haversine) distance in km."""
-    p1, p2, dl = np.radians(lat1), np.radians(lat2), np.radians(lng2 - lng1)
-    h = np.sin((p2 - p1) / 2) ** 2 + np.cos(p1) * np.cos(p2) * np.sin(dl / 2) ** 2
-    return 2 * R_EARTH_KM * np.arcsin(np.sqrt(h))
+def hav_sql(lat1, lng1, lat2, lng2) -> str:
+    """SQL expression for the great-circle distance (km) between two points."""
+    return (f"2*{R_EARTH_KM}*asin(sqrt(pow(sin(radians({lat2}-{lat1})/2),2)+cos(radians({lat1}))*cos(radians({lat2}))"
+            f"*pow(sin(radians({lng2}-{lng1})/2),2)))")
 
 
-def bearing(lat1, lng1, lat2, lng2):
-    """Initial bearing in degrees from point 1 to point 2."""
-    p1, p2, dl = np.radians(lat1), np.radians(lat2), np.radians(lng2 - lng1)
-    x = np.sin(dl) * np.cos(p2)
-    y = np.cos(p1) * np.sin(p2) - np.sin(p1) * np.cos(p2) * np.cos(dl)
-    return (np.degrees(np.arctan2(x, y)) + 360) % 360
+def bearing_sql(lat1, lng1, lat2, lng2) -> str:
+    """SQL expression for the initial bearing (degrees) from point 1 to point 2."""
+    return (f"(degrees(atan2(sin(radians({lng2}-{lng1}))*cos(radians({lat2})), cos(radians({lat1}))*sin(radians({lat2}))"
+            f"-sin(radians({lat1}))*cos(radians({lat2}))*cos(radians({lng2}-{lng1}))))+360)%360")
