@@ -1,5 +1,5 @@
-"""Download every Divvy trip zip into data/raw/divvy/ (resumable, each zip checked). The bucket's listing stops at
-2024-11, so later months are found by probing their file names."""
+"""Download the Divvy trip zips of paths.WINDOW into data/raw/divvy/ (resumable, each zip checked). The bucket's listing
+stops at 2024-11, so later months are found by probing their file names."""
 import re, time, zipfile, datetime, json, subprocess
 from concurrent.futures import ThreadPoolExecutor
 import requests
@@ -22,7 +22,7 @@ def listed():
         else: break
     return {k: int(s) for k, _, s in keys if k.endswith(".zip")}
 
-def probe(start="202412", end="202612"):
+def probe(start="202412", end="202505"):
     """Monthly zips missing from the listing, found by asking for each file name: {key: size}."""
     out = {}
     y, m = int(start[:4]), int(start[4:])
@@ -73,7 +73,8 @@ def get(k, size):
 
 if __name__ == "__main__":
     L = listed(); P = probe()
-    allk = {**L, **P}
+    first, last = paths.WINDOW[0][:7].replace("-", ""), "202505"
+    allk = {k: n for k, n in {**L, **P}.items() if first <= k[:6] <= last}
     manifest = []
     def job(k):
         st = get(k, allk[k])

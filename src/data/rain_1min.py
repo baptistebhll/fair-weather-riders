@@ -19,9 +19,7 @@ from src.utils import paths
 
 RAW = paths.WEATHER_RAW / "iem_1min"
 STATIONS = ("MDW", "ORD")
-# 2020 is left out (lockdown season). 2014-19 and 2021-22 give the Divvy-only event study; 2019, 2022 and 2024
-# also have city-wide ride-hail counts.
-YEARS = (2014, 2015, 2016, 2017, 2018, 2019, 2021, 2022, 2023, 2024)
+YEARS = (2023, 2024)           # the seasons with ride-hail counts
 URL = ("https://mesonet.agron.iastate.edu/cgi-bin/request/asos1min.py?station={st}&vars=precip&vars=ptype"
        "&vars=tmpf&sts={a}&ets={b}&sample=1min&what=download&tz=UTC")
 

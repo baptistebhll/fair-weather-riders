@@ -1,5 +1,5 @@
 """Paths used across the project. Everything lives under one data folder, `<repo>/data` by default or $FWR_DATA:
-raw/ (downloads: divvy, weather, portal) and processed/ (divvy, tables, rq1_rain, ..., rq4_demographics)."""
+raw/ (downloads: divvy, weather, portal) and processed/ (divvy, tables, rq1_rain, rq2_wind, rq3_ebike)."""
 from __future__ import annotations
 
 import os
@@ -16,16 +16,16 @@ WEATHER_RAW = RAW / "weather"
 PORTAL_RAW = RAW / "portal"
 
 
-DIVVY = PROCESSED / "divvy"            # harmonised trip data and station catalogue
+DIVVY = PROCESSED / "divvy"            # trip table and station table
 DIVVY_WORK = DIVVY / "_work"           # build cache (staged CSV -> parquet), can be deleted
 TRIPS_GLOB = str(DIVVY / "trips" / "*" / "*" / "*.parquet")
 TABLES = PROCESSED / "tables"          # shared analysis tables (weather panels, slim trip tables)
+WINDOW = ("2021-01-01", "2025-06-01")  # one station-ID system: start included, end excluded
 
 RQ = {
     1: PROCESSED / "rq1_rain",
     2: PROCESSED / "rq2_wind",
     3: PROCESSED / "rq3_ebike",
-    4: PROCESSED / "rq4_demographics",
 }
 
 
