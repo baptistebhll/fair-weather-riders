@@ -3,8 +3,8 @@ RQ1. A minute is wet if precip > 0, or if the weather code reports rain while it
 either gauge is (a storm often reaches one airport tens of minutes before the other). Onset (Apr-Oct, 06:00-20:59): the
 first wet minute after >= 2 h dry (<= 20 missing minutes), with >= 0.02 in (0.5 mm) in the next hour.
 
-    python -m src.data.rain_1min pull MDW 2024 [3-11]    # one station-season, Mar-Nov
-    python -m src.data.rain_1min build                   # minute table, onsets.csv, iem_file_check.csv (~1 min)"""
+    python -m src.data.rain.rain_1min pull MDW 2024 [3-11]    # one station-season, Mar-Nov
+    python -m src.data.rain.rain_1min build                   # minute table, onsets.csv, iem_file_check.csv (~1 min)"""
 from __future__ import annotations
 
 import sys
@@ -19,9 +19,7 @@ from src.utils import paths
 
 RAW = paths.WEATHER_RAW / "iem_1min"
 STATIONS = ("MDW", "ORD")
-# 2020 is left out (lockdown season). 2014-19 and 2021-22 give the Divvy-only event study; 2019, 2022 and 2024
-# also have city-wide ride-hail counts.
-YEARS = (2014, 2015, 2016, 2017, 2018, 2019, 2021, 2022, 2023, 2024)
+YEARS = (2023, 2024)
 URL = ("https://mesonet.agron.iastate.edu/cgi-bin/request/asos1min.py?station={st}&vars=precip&vars=ptype"
        "&vars=tmpf&sts={a}&ets={b}&sample=1min&what=download&tz=UTC")
 

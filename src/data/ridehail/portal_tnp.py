@@ -1,9 +1,8 @@
-"""City-wide ride-hail (TNP) trips per 15 minutes from the Chicago Data Portal (`m6dm-c72p` 2018-11 to 2022, `n26f-ihde`
-2023-24), counted by the portal (one query per month, 3-10 min each). Start times are "rounded to the nearest 15
-minutes": a trip labelled t started in [t - 7.5, t + 7.5) min, which `rounding_probe` checks.
+"""City-wide ride-hail (TNP) trips per 15 minutes from the Chicago Data Portal (`n26f-ihde`, 2023-24), counted by the
+portal (one query per month, about 1 min each). Start times are "rounded to the nearest 15 minutes": a trip labelled t
+started in [t - 7.5, t + 7.5) min.
 
-    python -m src.data.portal_tnp tnp15 m6dm-c72p 2022 5-10     # resumable, one file per month in data/raw/portal/
-    python -m src.data.portal_tnp rounding"""
+    python -m src.data.ridehail.portal_tnp tnp15 n26f-ihde 2024 4-6      # resumable, one file per month in data/raw/portal/"""
 from __future__ import annotations
 
 import os
@@ -17,8 +16,6 @@ import requests
 from src.utils import paths
 
 DOMAIN = "data.cityofchicago.org"
-TNP_2018_22 = "m6dm-c72p"
-TNP_2023_24 = "n26f-ihde"
 RAW = paths.PORTAL_RAW
 
 _http = requests.Session()
@@ -76,7 +73,8 @@ def pull_city15_month(dataset: str, year: int, month: int) -> None:
     if f.exists():
         return
     t0 = time.time()
-    where = f"date_extract_y(trip_start_timestamp)={year} AND date_extract_m(trip_start_timestamp)={month}"
+    a, b = pd.Timestamp(year, month, 1), pd.Timestamp(year, month, 1) + pd.offsets.MonthBegin(1)
+    where = f"trip_start_timestamp >= '{a:%Y-%m-%dT%H:%M:%S}' AND trip_start_timestamp < '{b:%Y-%m-%dT%H:%M:%S}'"
     try:
         df = query(dataset, CITY15_SELECT, where=where, group=CITY15_GROUP, timeout=1500)
     except RuntimeError as e:
@@ -92,26 +90,12 @@ def pull_city15_month(dataset: str, year: int, month: int) -> None:
 
 
 
-def rounding_probe(dataset: str) -> pd.DataFrame:
-    """Trips in the first ten 15-min bins of a table (t, n, dataset). Cached as CSV after the first call."""
-    out = RAW / "rounding"
-    out.mkdir(parents=True, exist_ok=True)
-    f = out / f"{dataset}_first_bins.csv"
-    if f.exists():
-        return pd.read_csv(f, parse_dates=["t"])
-    df = pd.DataFrame(get(dataset, {"$select": "trip_start_timestamp, count(*) as n", "$group": "trip_start_timestamp",
-                                    "$order": "trip_start_timestamp", "$limit": 10}, timeout=900, tries=2))
-    df["t"] = pd.to_datetime(df.pop("trip_start_timestamp"))
-    df["n"] = pd.to_numeric(df["n"])
-    df["dataset"] = dataset
-    df.to_csv(f, index=False)
-    return df
-
-
 # --------------------------------------------------------------------------------------------------- loader
 def load_city15(months=range(3, 12)) -> pd.Series:
-    """City-wide ride-hail trips (pooled or not) per 15-min bin, for the bins in the pulled months."""
+    """City-wide ride-hail trips (pooled or not) per 15-min bin, for the bins in the pulled months (empty if none)."""
     fs = sorted((RAW / "tnp15").glob("*.parquet"))
+    if not fs:
+        return pd.Series(dtype=float, name="rh")
     x = pd.concat([pd.read_parquet(f, columns=["t", "shared_trip_authorized", "n"]) for f in fs])
     x = x.drop_duplicates(["t", "shared_trip_authorized"])
     x = x[x.t.dt.month.isin(list(months))]
@@ -125,8 +109,5 @@ if __name__ == "__main__":
         m0, m1 = map(int, mm.split("-"))
         for m in range(m0, m1 + 1):
             pull_city15_month(ds, int(y), m)
-    elif cmd == "rounding":
-        for ds in (TNP_2018_22, TNP_2023_24):
-            print(rounding_probe(ds).head(3).to_string(index=False))
     else:
         raise SystemExit(__doc__)
