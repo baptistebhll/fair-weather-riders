@@ -19,7 +19,7 @@ if [[ "${1:-all}" != "analyses" ]]; then
     for y in 2023 2024; do $PY -m src.data.rain_1min pull $st $y; done
   done
   $PY -m src.data.rain_1min build
-  for y in 2023 2024; do $PY -m src.data.portal_tnp tnp15 n26f-ihde $y 4-10; done
+  $PY -m src.data.portal_tnp tnp15 n26f-ihde 2024 4-6
 fi
 
 for rq in rq1_rain rq2_wind rq3_ebike; do

@@ -19,7 +19,7 @@ from src.utils import paths
 
 RAW = paths.WEATHER_RAW / "iem_1min"
 STATIONS = ("MDW", "ORD")
-YEARS = (2023, 2024)           # the seasons with ride-hail counts
+YEARS = (2023, 2024)
 URL = ("https://mesonet.agron.iastate.edu/cgi-bin/request/asos1min.py?station={st}&vars=precip&vars=ptype"
        "&vars=tmpf&sts={a}&ets={b}&sample=1min&what=download&tz=UTC")
 

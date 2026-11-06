@@ -1,4 +1,4 @@
-"""RQ1, rain: Divvy and ride-hail trips around rain onsets, April-October 2023-24. The design is in results.ipynb, 7.1.
+"""RQ1, rain: Divvy and ride-hail trips around rain onsets. The design is in results.ipynb, 7.1.
 
 An event study on the 1-minute rain onsets (src/data/rain_1min.py) in 15-min bins, because the portal rounds ride-hail
 start times to the nearest 15 min. A bin is "clean" if no gauge is wet within +-3 h.
@@ -115,7 +115,7 @@ def plot_curves(curves: pd.DataFrame):
     ax.axvline(0, color=PAL["ink"], lw=0.8, ls=":")
     ax.axhline(0, color=PAL["ink3"], lw=0.8)
     ax.set(xlim=(-150, 300), xlabel="minutes from the first rain (15-min bin centres)", ylabel="% vs a dry day",
-           title=f"Trips around {curves.onsets.max()} rain onsets")
+           title="Trips around rain onsets")
     ax.legend(loc="lower left")
     return ax
 

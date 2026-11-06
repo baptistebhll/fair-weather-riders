@@ -1,8 +1,8 @@
 """City-wide ride-hail (TNP) trips per 15 minutes from the Chicago Data Portal (`n26f-ihde`, 2023-24), counted by the
-portal (one query per month). Start times are "rounded to the nearest 15 minutes": a trip labelled t started in
-[t - 7.5, t + 7.5) min.
+portal (one query per month, about 1 min each). Start times are "rounded to the nearest 15 minutes": a trip labelled t
+started in [t - 7.5, t + 7.5) min.
 
-    python -m src.data.portal_tnp tnp15 n26f-ihde 2024 4-10     # resumable, one file per month in data/raw/portal/"""
+    python -m src.data.portal_tnp tnp15 n26f-ihde 2024 4-6      # resumable, one file per month in data/raw/portal/"""
 from __future__ import annotations
 
 import os
@@ -16,7 +16,6 @@ import requests
 from src.utils import paths
 
 DOMAIN = "data.cityofchicago.org"
-TNP_2023_24 = "n26f-ihde"
 RAW = paths.PORTAL_RAW
 
 _http = requests.Session()

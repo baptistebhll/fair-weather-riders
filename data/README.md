@@ -32,7 +32,7 @@ python -m src.data.trip_tables      # trips with station distance and bearing
   `python -m src.data.rain_1min pull MDW 2024` for one station and year, then `python -m src.data.rain_1min build` for the
   rain onsets.
 - City-wide ride-hail counts per 15 minutes from the Chicago Data Portal. The portal counts the trips for us, so we only
-  download the counts: `python -m src.data.portal_tnp tnp15 n26f-ihde 2024 4-10`.
+  download the counts: `python -m src.data.portal_tnp tnp15 n26f-ihde 2024 4-6`.
 
 RQ2 and RQ3 only need the tables above. Each question runs as `python -m src.models.rq<n>_<topic>` and writes small CSV
 files to `processed/rq<n>_<topic>/`.
