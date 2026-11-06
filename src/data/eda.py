@@ -9,7 +9,6 @@ import numpy as np
 import pandas as pd
 
 from src.data.divvy import load
-from src.models.fixed_effects import demean
 
 
 def inventory(datasets: dict) -> pd.DataFrame:
@@ -63,14 +62,16 @@ def rideable_shares_by_month() -> pd.DataFrame:
 
 
 def weather_correlations(panel: pd.DataFrame, within: bool) -> pd.DataFrame:
-    """Pearson correlations between log daily trips and the weather. within=True first demeans every variable within
-    year x month and within day type, so the correlation compares days of the same month and day type."""
-    cols = ["log_trips", "temp", "precip", "wet_hours", "wind", "snow"]
-    X = panel[cols].to_numpy(float)
+    """Pearson correlations between log daily trips and the weather. within=True first subtracts the mean of every
+    variable within year x month and within day type, so the correlation compares days of the same month and day type."""
+    X = panel[["log_trips", "temp", "precip", "wet_hours", "wind", "snow"]].astype(float)
     if within:
-        X = demean(X, [pd.factorize(panel.year * 100 + panel.month)[0],
-                       pd.factorize(panel.date.dt.dayofweek.astype(str) + panel.weekend.astype(str))[0]])
-    return pd.DataFrame(np.corrcoef(X.T), index=cols, columns=cols)
+        month = panel.year * 100 + panel.month
+        day_type = panel.date.dt.dayofweek.astype(str) + panel.weekend.astype(str)
+        for _ in range(20):                       # a day sits in both groups, so repeat until both means are ~0
+            X = X - X.groupby(month).transform("mean")
+            X = X - X.groupby(day_type).transform("mean")
+    return X.corr()
 
 
 def station_summary() -> pd.DataFrame:
