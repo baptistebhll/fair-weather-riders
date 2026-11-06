@@ -6,8 +6,9 @@ January 2021 to May 2025, the period with a single station-ID system, hourly and
 Uber/Lyft counts. When rain starts, do riders give up, and do they take a car instead? Do cold and rain push riders onto
 e-bikes? How much does a headwind slow a ride, and does a tailwind give the time back? To separate weather from season,
 each analysis compares like with like: the same storm minute by minute, the same route in the same hour, the same
-station in the same month. The data story will follow one real route, Theater on the Lake to Navy Pier, and end with an
-interactive forecast where readers set the weather and see what happens to their ride.
+station in the same month. The analyses cover the whole network; the data story will use one real route, Theater on the
+Lake to Navy Pier, as a running example, and end with an interactive forecast where readers set the weather and see what
+happens to their ride.
 
 ## Research questions
 Guiding question: *will you take a Divvy today?*
