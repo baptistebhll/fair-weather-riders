@@ -26,22 +26,22 @@ Using the same datasets, we have considered five further questions, not yet deve
 ## Methods
 We analyse 24.3 million Divvy trips from January 2021 to May 2025, when station IDs were stable. We exclude rides shorter than 60 seconds or longer than 24 hours and trips involving test stations. The reproducible dataset build and its data-quality decisions are documented in `data/README.md`.
 
-Each estimate comes with a 95% confidence interval:
+RQ1 comes with a 95% confidence interval; RQ2 and RQ3 are simple averages for now:
 - RQ1 is an event study. A rain onset is the first wet minute at Midway or O'Hare after two dry hours. We compare Divvy and ride-hail counts per 15 minutes with rain-free bins at the same clock time, day type and month, and average over storms.
-- RQ2 regresses log ride time on the headwind, wind speed × cos(trip bearing − wind direction), with fixed effects for the station pair and the date-hour. We fit one model per year and pool them; next week's wind is the placebo.
-- RQ3 regresses the e-bike share of departures on hourly weather bins, with station × hour × weekend and month fixed effects, one model per year.
+- RQ2 compares log ride time with the mean of the station pair, per 1 m/s bin of the headwind, wind speed × cos(trip bearing − wind direction). We combine the years; next week's wind is the placebo.
+- RQ3 compares the e-bike share of departures in hourly weather bins with a dry 15–20 °C hour of the same year, then averages over years.
 
 First results (notebook section 7):
 - one to two hours into a rain, Divvy trips are down 46% (48 storms) and ride-hail is up 9% (17 storms).
-- A headwind adds 0.46% per m/s to a classic-bike member's ride time, and a tailwind takes as much off.
-- At −5 to 0 °C, members' e-bike share is 5.4 points higher than at 15–20 °C, and casual riders' 8.9.
+- Section 7.2 gives the change in ride time at 5 m/s of headwind and tailwind.
+- Section 7.3 gives the e-bike share by temperature, rain and snow.
 
 We dropped three alternatives:
 - Trips since 2013: linking three station-ID systems tripled the data, complicated validation, and barely changed RQ2/RQ3 estimates.
 - Gender and age comparisons: these fields disappear after 2019, requiring a separate study period.
 - Open-Meteo's default series: model changes introduce wind discontinuities; ERA5 provides consistency.
 
-For P3, we will add ride-hail storms, limit e-bike choice to racks with both bike types, examine wind route by route, fit a daily weather model, and build the forecast.
+For P3, we will fit regressions for RQ2 and RQ3, add ride-hail storms, limit e-bike choice to racks with both bike types, examine wind route by route, fit a daily weather model, and build the forecast.
 
 ## Timeline
 | Week | Milestone |
@@ -60,7 +60,7 @@ Each member leads one of five parts. Research-question owners handle their analy
 |---|---|
 | Data pipeline and notebook | Divvy download and cleaning, the station table, shared tables and figures, the results notebook |
 | RQ1 rain and ride-hail | Rain gauges and onsets, ride-hail counts, the event study |
-| RQ2 wind | Weather series, trip distance and bearing, fixed-effects tools, the ride-time model |
+| RQ2 wind | Weather series, trip distance and bearing, the ride-time model |
 | RQ3 e-bikes | Bike-type checks, the e-bike choice model |
 | Story and website | Daily trips and weather panel, the story text and the website |
 
