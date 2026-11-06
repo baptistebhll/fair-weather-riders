@@ -11,8 +11,8 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from src.data import weather_loop
-from src.data.trip_tables import SLIM
+from src.data.panels.trip_tables import SLIM
+from src.data.weather import weather_loop
 from src.models.fixed_effects import demean, ivw, ols_cluster
 from src.utils import paths
 

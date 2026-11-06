@@ -2,7 +2,7 @@
 portal (one query per month, about 1 min each). Start times are "rounded to the nearest 15 minutes": a trip labelled t
 started in [t - 7.5, t + 7.5) min.
 
-    python -m src.data.portal_tnp tnp15 n26f-ihde 2024 4-6      # resumable, one file per month in data/raw/portal/"""
+    python -m src.data.ridehail.portal_tnp tnp15 n26f-ihde 2024 4-6      # resumable, one file per month in data/raw/portal/"""
 from __future__ import annotations
 
 import os

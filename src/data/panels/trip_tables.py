@@ -1,14 +1,14 @@
 """Every trip of 60 s to 24 h with its bike class and station-to-station distance and bearing, one file per month in
 tables/trips_slim/, shared by RQ2 and RQ3.
 
-Run from the repository root:  python -m src.data.trip_tables"""
+Run from the repository root:  python -m src.data.panels.trip_tables"""
 from __future__ import annotations
 
 import shutil
 
 import pandas as pd
 
-from src.data import divvy
+from src.data.divvy import load
 from src.utils import geo, paths
 
 SLIM = paths.TABLES / "trips_slim"
@@ -37,8 +37,8 @@ def build():
     """Write tables/trips_slim/, one file per month."""
     shutil.rmtree(SLIM, ignore_errors=True)
     SLIM.mkdir(parents=True)
-    st = divvy.stations().set_index("station_id")
-    for f in divvy.trip_files():
+    st = load.stations().set_index("station_id")
+    for f in load.trip_files():
         slim(pd.read_parquet(f), st).to_parquet(SLIM / f.name, compression="zstd", index=False)
 
 

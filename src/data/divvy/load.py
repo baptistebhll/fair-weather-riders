@@ -1,4 +1,4 @@
-"""Read the Divvy trips built by src/data/divvy_build/: one parquet file per month in data/processed/divvy/trips/, plus
+"""Read the Divvy trips built by src/data/divvy/: one parquet file per month in data/processed/divvy/trips/, plus
 the station table and the hourly counts. Times are naive local Chicago time, as published."""
 from __future__ import annotations
 
