@@ -11,9 +11,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from src.data import divvy
-from src.data.trip_tables import SLIM
-from src.data.weather_loop import OUT as ERA5
+from src.data.divvy import load
+from src.data.panels.trip_tables import SLIM
+from src.data.weather.weather_loop import OUT as ERA5
 from src.models.fixed_effects import demean, drop_singletons, ivw, ols_cluster
 from src.utils import paths
 
@@ -103,8 +103,8 @@ def plot_symmetry(pooled: pd.DataFrame):
 
 def main():
     """Build the sample, fit the models and write the pooled table."""
-    build_s2s(divvy.con(memory_limit="4GB", threads=3, fresh=True))
-    c = divvy.duck(memory_limit="4GB", threads=3)
+    build_s2s(load.con(memory_limit="4GB", threads=3, fresh=True))
+    c = load.duck(memory_limit="4GB", threads=3)
     fits = []
     for bike, rider in GROUPS:
         for y in YEARS:

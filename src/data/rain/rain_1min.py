@@ -3,8 +3,8 @@ RQ1. A minute is wet if precip > 0, or if the weather code reports rain while it
 either gauge is (a storm often reaches one airport tens of minutes before the other). Onset (Apr-Oct, 06:00-20:59): the
 first wet minute after >= 2 h dry (<= 20 missing minutes), with >= 0.02 in (0.5 mm) in the next hour.
 
-    python -m src.data.rain_1min pull MDW 2024 [3-11]    # one station-season, Mar-Nov
-    python -m src.data.rain_1min build                   # minute table, onsets.csv, iem_file_check.csv (~1 min)"""
+    python -m src.data.rain.rain_1min pull MDW 2024 [3-11]    # one station-season, Mar-Nov
+    python -m src.data.rain.rain_1min build                   # minute table, onsets.csv, iem_file_check.csv (~1 min)"""
 from __future__ import annotations
 
 import sys

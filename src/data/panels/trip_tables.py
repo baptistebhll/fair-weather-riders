@@ -1,10 +1,10 @@
 """Every trip of 60 s to 24 h with its bike class and station-to-station distance and bearing:
 tables/trips_slim.parquet, shared by RQ2 and RQ3.
 
-Run from the repository root:  python -m src.data.trip_tables      (~1 min)"""
+Run from the repository root:  python -m src.data.panels.trip_tables      (~1 min)"""
 from __future__ import annotations
 
-from src.data import divvy
+from src.data.divvy import load
 from src.utils import paths
 from src.utils.geo import bearing_sql, hav_sql
 
@@ -13,7 +13,7 @@ SLIM = paths.TABLES / "trips_slim.parquet"
 
 def build():
     """Write tables/trips_slim.parquet; test stations are left out, dockless ends have no station."""
-    c = divvy.con(memory_limit="6GB", threads=4)
+    c = load.con(memory_limit="6GB", threads=4)
     paths.ensure(paths.TABLES)
     c.execute(f"""
     COPY (

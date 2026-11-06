@@ -1,7 +1,7 @@
 """Hourly ERA5 weather at the Loop grid point (41.8629, -87.6488) from the Open-Meteo archive, 2021-2025. Local naive times;
 precipitation is labelled by the hour it ends.
 
-Run from the repository root:  python -m src.data.weather_loop        (~1 min, raw JSON cached)"""
+Run from the repository root:  python -m src.data.weather.weather_loop        (~1 min, raw JSON cached)"""
 from __future__ import annotations
 
 import json

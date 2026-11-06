@@ -11,9 +11,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from src.data import divvy
-from src.data.trip_tables import SLIM
-from src.data.weather_loop import OUT as ERA5
+from src.data.divvy import load
+from src.data.panels.trip_tables import SLIM
+from src.data.weather.weather_loop import OUT as ERA5
 from src.models.fixed_effects import demean, ivw, ols_cluster
 from src.utils import paths
 
@@ -93,7 +93,7 @@ def plot_temperature(pooled: pd.DataFrame):
 
 def main():
     """Fit the choice model per year and rider type, pool over years and write the table."""
-    c = divvy.duck(memory_limit="4GB", threads=3)
+    c = load.duck(memory_limit="4GB", threads=3)
     pooled = pool(pd.DataFrame([r for y in YEARS for r in fit(cells(c, y), y)]))
     pooled.to_csv(paths.out(3) / "choice_pooled.csv", index=False)
     print(summary(pooled).to_string())

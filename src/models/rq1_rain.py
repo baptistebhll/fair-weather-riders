@@ -1,6 +1,6 @@
 """RQ1, rain: Divvy and ride-hail trips around rain onsets. The design is in results.ipynb, 7.1.
 
-An event study on the 1-minute rain onsets (src/data/rain_1min.py) in 15-min bins, because the portal rounds ride-hail
+An event study on the 1-minute rain onsets (src/data/rain/rain_1min.py) in 15-min bins, because the portal rounds ride-hail
 start times to the nearest 15 min. A bin is "clean" if no gauge is wet within +-3 h.
 
 Run from the repository root:  python -m src.models.rq1_rain        (~10 s once the onsets exist; data/processed/rq1_rain/)
@@ -9,15 +9,15 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
-from pandas.tseries.holiday import USFederalHolidayCalendar
 
-from src.data import divvy, portal_tnp, rain_1min
+from src.data.divvy import load
+from src.data.panels import storms
+from src.data.panels.storms import MODES
+from src.data.rain import rain_1min
+from src.data.ridehail import portal_tnp
 from src.utils import paths
 
 YEARS = rain_1min.YEARS
-HOL = USFederalHolidayCalendar().holidays(paths.WINDOW[0], paths.WINDOW[1])
-BIKES = "rideable_type IN ('classic_bike', 'docked_bike', 'electric_bike')"
-MODES = {"divvy": "Divvy", "rh": "ride-hail"}
 WINDOWS = [("-120 to -30", -8, -2), ("-30 to 0", -2, 0), ("0 to 15", 0, 1), ("15 to 30", 1, 2), ("30 to 60", 2, 4),
            ("60 to 120", 4, 8), ("120 to 240", 8, 16)]               # (minutes, lo, hi) in 15-min bins, lo <= j < hi
 
@@ -25,37 +25,6 @@ WINDOWS = [("-120 to -30", -8, -2), ("-30 to 0", -2, 0), ("0 to 15", 0, 1), ("15
 def pct(x):
     """Log effect to % change."""
     return 100 * np.expm1(x)
-
-
-def divvy_counts(c) -> pd.Series:
-    """City-wide Divvy starts per 15-min bin labelled like the ride-hail data: t covers [t - 7.5, t + 7.5) min."""
-    d = c.sql(f"""SELECT time_bucket(INTERVAL 15 MINUTE, started_at + INTERVAL 450 SECOND) AS t, count(*) AS n FROM trips
-                  WHERE year IN {YEARS} AND month BETWEEN 3 AND 11 AND {BIKES} GROUP BY t ORDER BY t""").df()
-    return d.set_index("t").n
-
-
-def clean_mask(wet: pd.Series, idx) -> np.ndarray:
-    """True for bins with no wet minute (either gauge) within +-3 h. Missing minutes count as dry."""
-    near = wet.fillna(0).rolling("361min", center=True).max()
-    near.index = near.index.floor("15min")
-    return near.groupby(level=0).max().reindex(pd.DatetimeIndex(idx).floor("15min")).values == 0
-
-
-def panel(rh: pd.Series, bikes: pd.Series, wet: pd.Series) -> pd.DataFrame:
-    """15-min panel on every Divvy day; ride-hail is missing where it was not pulled. For each mode: e_<m>, the mean over
-    clean bins of the same year, month, day type and clock time, and y_<m>, the log deviation from it."""
-    days = sorted(set(bikes.index.normalize()))
-    idx = pd.DatetimeIndex(np.concatenate([pd.date_range(d, periods=96, freq="15min").values for d in days]))
-    P = pd.DataFrame({"divvy": bikes.reindex(idx, fill_value=0), "rh": rh.reindex(idx)}, index=idx)
-    P["day"], P["year"], P["month"] = P.index.normalize(), P.index.year, P.index.month
-    P["clock"] = P.index - P.day
-    P["daytype"] = (P.index.dayofweek >= 5) | P.day.isin(HOL)
-    clean = clean_mask(wet, P.index)
-    keys = ["year", "month", "daytype", "clock"]
-    for m in MODES:
-        P[f"e_{m}"] = P.join(P[clean].groupby(keys)[m].mean().rename("e"), on=keys)["e"]
-        P[f"y_{m}"] = np.log(P[m] + 1) - np.log(P[f"e_{m}"] + 1)
-    return P
 
 
 def event_bins(P: pd.DataFrame, onsets: pd.DataFrame) -> pd.DataFrame:
@@ -126,7 +95,8 @@ def main():
     if not rain_1min.onsets_path().exists():
         rain_1min.build()
     wet = rain_1min.load_minutes(["wet"]).wet
-    P = panel(portal_tnp.load_city15(), divvy_counts(divvy.con(memory_limit="4GB", threads=3, fresh=True)), wet)
+    bikes = storms.divvy_counts(load.con(memory_limit="4GB", threads=3, fresh=True), YEARS)
+    P = storms.panel(portal_tnp.load_city15(), bikes, wet)
     on = rain_1min.load_onsets(YEARS)
     B = event_bins(P, on[on.t.dt.normalize().isin(set(P.day))])
     rng = np.random.default_rng(11)

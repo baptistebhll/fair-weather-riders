@@ -1,4 +1,4 @@
-"""Read the harmonised Divvy trips (built by src/data/divvy_build/) through DuckDB: `con()` gives a connection with the
+"""Read the harmonised Divvy trips (built by src/data/divvy/) through DuckDB: `con()` gives a connection with the
 views trips, stations and hourly_counts. Times are naive local Chicago time, as published."""
 from __future__ import annotations
 
