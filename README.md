@@ -6,7 +6,15 @@ We study how the weather changes the way people use Divvy, Chicago's bike-share 
 ## Research questions
 1. When rain starts, how much do Divvy trips fall, and do Uber/Lyft trips rise at the same time?
 2. How much does a headwind lengthen a ride, and does a tailwind give the time back?
-3. Do cold and rain push riders onto e-bikes?
+3. Do cold and rain push riders onto e-bikes? A possible extension is to investigate whether hot weather has a similar effect.
+
+### Possible extensions
+Using the same datasets, we have considered five further questions, not yet developed:
+- Does morning rain affect evening bike use after the weather improves?
+- Does the same temperature affect bike use differently in spring and autumn?
+- Do trips finish faster when rain starts during a ride, and does this differ by bike type?
+- Are weekend trips more sensitive to bad weather than weekday trips?
+- Can travel times across routes reveal wind direction, validated against ERA5?
 
 ## Data sources
 | Dataset | What we use it for | Access | Size, format |
@@ -29,9 +37,9 @@ First results (notebook section 7):
 - At −5 to 0 °C, members' e-bike share is 5.4 points higher than at 15–20 °C, and casual riders' 8.9.
 
 We dropped three alternatives:
-- All trips since 2013, with stations linked across Divvy's three ID systems by distance and name. We built it, but it tripled the data, was hard to check, and barely changed the RQ2 and RQ3 estimates.
-- Who stays home in bad weather (women, older members). Divvy stopped publishing gender and birth year after 2019, so this would need a second period of trips and weather.
-- Open-Meteo's default weather series. Its wind jumps when its model changes, so we use ERA5 throughout.
+- Trips since 2013: linking three station-ID systems tripled the data, complicated validation, and barely changed RQ2/RQ3 estimates.
+- Gender and age comparisons: these fields disappear after 2019, requiring a separate study period.
+- Open-Meteo's default series: model changes introduce wind discontinuities; ERA5 provides consistency.
 
 For P3, we will add ride-hail storms, limit e-bike choice to racks with both bike types, examine wind route by route, fit a daily weather model, and build the forecast.
 
@@ -46,7 +54,7 @@ For P3, we will add ride-hail storms, limit e-bike choice to racks with both bik
 | 14–18 Dec | Final checks, contributions; P3 due 18 Dec |
 
 ## Organisation within the team
-We split the work into five parts, one per person. Each research question has an owner who runs its analysis, writes its notebook section and, for P3, its chapter of the story.
+Each member leads one of five parts. Research-question owners handle their analysis, notebook section and P3 story chapter.
 
 | Part | What it covers |
 |---|---|
