@@ -2,11 +2,15 @@
 headwind slows a ride. Used by wind_analysis.ipynb.
 
 Wind is the ERA5 10 m wind at the Loop grid point, in m/s."""
+from collections.abc import Callable, Sequence
+
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 import plotly.graph_objects as go
 import plotly.express as px
+from matplotlib.figure import Figure
+from numpy.typing import ArrayLike
 from plotly.subplots import make_subplots
 
 from src.data.panels.trip_tables import SLIM
@@ -17,13 +21,15 @@ from src.utils import paths, plots
 
 SEASONS = ["Winter", "Spring", "Summer", "Autumn"]
 SEASON_COLORS = [plots.PAL["blue"], plots.PAL["aqua"], plots.PAL["yellow"], plots.PAL["orange"]]
-EDGES = [0, 3, 5, 7, np.inf]                       # wind bands in m/s; the first one is the calm reference
+CALM, WINDY = 3, 5                                 # m/s: calm is below 3, windy is 5 or more
+EDGES = [0, CALM, WINDY, 7, np.inf]                # wind bands; the first one is the calm reference
 BANDS = ["calm (< 3)", "3-5", "5-7", "7+"]
 SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
+MIN_CALM = 3                                       # calm hours needed before a windy hour is compared with them
 
 
 # Shared look of the interactive charts
-def styled(fig, title, height=380):
+def styled(fig: go.Figure, title: str, height: int = 380) -> go.Figure:
     fig.update_layout(template="plotly_white", height=height, title=dict(text=f"<b>{title}</b>", x=.01, y=.97),
                       font=dict(family="Helvetica, Arial, sans-serif", size=12, color=plots.PAL["ink2"]),
                       margin=dict(l=60, r=20, t=90, b=50), hoverlabel=dict(font_size=12),
@@ -31,7 +37,7 @@ def styled(fig, title, height=380):
     return fig
 
 
-def season(month):
+def season(month: pd.Series) -> np.ndarray:
     return pd.Series(np.asarray(month) % 12 // 3).map(dict(enumerate(SEASONS))).to_numpy()
 
 
@@ -39,7 +45,7 @@ def season(month):
 
 
 # Hourly weather inside the trip window, with season and the direction sector the wind blows from
-def weather():
+def weather() -> pd.DataFrame:
     w = load()
     w = w[w.time_local.between(paths.WINDOW[0], paths.WINDOW[1], inclusive="left")].copy()
     w["season"] = season(w.time_local.dt.month)
@@ -49,7 +55,7 @@ def weather():
 
 
 # Typical wind and share of strong-wind hours by season, during riding hours (06-23)
-def wind_by_season(w):
+def wind_by_season(w: pd.DataFrame) -> pd.DataFrame:
     day = w[w.clock.between(6, 23)]
     g = day.groupby("season").wind_speed_10m
     table = pd.DataFrame({"median (m/s)": g.median(), "mean (m/s)": g.mean(),
@@ -60,7 +66,7 @@ def wind_by_season(w):
 
 
 # Mean wind by month, and by clock hour for each season
-def climate_chart(w):
+def climate_chart(w: pd.DataFrame) -> Figure:
     fig, (left, right) = plt.subplots(1, 2, figsize=(10, 3.4), layout="constrained")
     month = w.groupby(w.time_local.dt.month).wind_speed_10m
     q = month.quantile([.25, .75]).unstack()
@@ -78,14 +84,14 @@ def climate_chart(w):
 
 
 # Mean hour-to-hour change in wind speed by UTC hour: ERA5 jumps at 09 and 21 UTC, where its assimilation windows meet
-def utc_jumps(w):
+def utc_jumps(w: pd.DataFrame) -> pd.Series:
     utc = w.time_local.dt.tz_localize("America/Chicago", ambiguous="NaT", nonexistent="NaT").dt.tz_convert("UTC")
     jump = w.sort_values("time_local").wind_speed_10m.diff().abs()
     return jump.groupby(utc.dt.hour.rename("UTC hour")).mean().rename("mean change (m/s)")
 
 
 # Where the wind comes from in each season (share of riding hours per sector, split by speed)
-def wind_rose(w):
+def wind_rose(w: pd.DataFrame) -> go.Figure:
     day = w[w.clock.between(6, 23)]
     speed = pd.cut(day.wind_speed_10m, EDGES, labels=BANDS, right=False)
     colors = [plots.PAL["rule"], plots.PAL["aqua"], plots.PAL["blue"], plots.PAL["violet"]]
@@ -109,7 +115,7 @@ def wind_rose(w):
 
 
 # Hourly departures (docks with both bike types, shared with the rain chapter) with the weather of that hour, cached
-def hourly_panel():
+def hourly_panel() -> pd.DataFrame:
     cache = paths.out(2) / "hourly_departures.parquet"
     if cache.exists():
         counts = pd.read_parquet(cache)
@@ -126,7 +132,7 @@ def hourly_panel():
 
 # Dry hours, each windy one joined to the mean of calm dry hours with the same month, clock hour, day type and
 # temperature band
-def matched_hours(panel, minimum=3):
+def matched_hours(panel: pd.DataFrame, minimum: int = MIN_CALM) -> pd.DataFrame:
     keys = ["rider", "month", "clock", "weekend", "temp_band"]
     dry = panel[panel.rain.eq(0)]
     calm = dry[dry.band == BANDS[0]].groupby(keys)[["classic", "ebike"]]
@@ -135,38 +141,50 @@ def matched_hours(panel, minimum=3):
     return windy[windy.n_calm.ge(minimum)]
 
 
-# Change in departures against matched calm hours for each wind band, with 95% intervals from resampling months
-def band_effects(windy, seed=401):
-    riders = ["all", "member", "casual"]
-    bands = BANDS[1:]
+# 95% intervals from resampling months: draw as many months as there are, with replacement, add them up and recompute.
+# sums has one row per month; result turns totals (one row per draw) into the numbers we report (one column each)
+def bootstrap_months(sums: pd.DataFrame, result: Callable[[pd.DataFrame], pd.DataFrame], draws: int = 2000,
+                     seed: int = 401) -> pd.DataFrame:
+    picked = np.random.default_rng(seed).integers(len(sums), size=(draws, len(sums)))
+    totals = pd.DataFrame(sums.to_numpy()[picked].sum(axis=1), columns=sums.columns)
+    resampled = result(totals)
+    observed = result(sums.sum().to_frame().T)
+    return pd.DataFrame({"estimate": observed.iloc[0], "low": resampled.quantile(.025),
+                         "high": resampled.quantile(.975)})
+
+
+# Change against the calm reference, from departures summed by bike type (first column level) and rider (second)
+def departure_changes(sums: pd.DataFrame) -> pd.DataFrame:
+    actual = sums["classic"] + sums["ebike"]
+    expected = sums["classic_calm"] + sums["ebike_calm"]
+    change = 100 * (actual / expected - 1)
+    classic = 100 * (sums["classic"] / sums["classic_calm"] - 1)
+    electric = 100 * (sums["ebike"] / sums["ebike_calm"] - 1)
+    share = 100 * (sums["ebike"] / actual - sums["ebike_calm"] / expected)
+    return pd.DataFrame({"All (%)": change["all"], "Members (%)": change["member"], "Casual (%)": change["casual"],
+                         "Classic (%)": classic["all"], "Electric (%)": electric["all"],
+                         "Electric share (pp)": share["all"]})
+
+
+# Change in departures against matched calm hours for each wind band
+def band_effects(windy: pd.DataFrame) -> pd.DataFrame:
     months = sorted(windy.month.unique())
     # only hours where all three rider rows found a calm match, so groups are compared on the same hours
     windy = windy[windy.groupby("hour").rider.transform("size").eq(3)]
-    grid = pd.MultiIndex.from_product([months, bands, riders], names=["month", "band", "rider"])
-    cols = ["classic", "ebike", "classic_calm", "ebike_calm"]
-    sums = windy.groupby(["month", "band", "rider"], observed=True)[cols].sum().reindex(grid, fill_value=0)
-    values = sums.to_numpy().reshape(len(months), len(bands), len(riders), 4)
-
-    def contrasts(t):
-        c, e, cc, ec = np.moveaxis(t, -1, 0)                      # each: band x rider
-        total = 100 * ((c + e) / (cc + ec) - 1)
-        return np.stack([total[:, 0], total[:, 1], total[:, 2],
-                         100 * (c[:, 0] / cc[:, 0] - 1), 100 * (e[:, 0] / ec[:, 0] - 1),
-                         100 * (e[:, 0] / (c[:, 0] + e[:, 0]) - ec[:, 0] / (cc[:, 0] + ec[:, 0]))])
-
-    names = ["All (%)", "Members (%)", "Casual (%)", "Classic (%)", "Electric (%)", "Electric share (pp)"]
-    point = contrasts(values.sum(axis=0))
-    draws = np.random.default_rng(seed).integers(len(months), size=(2000, len(months)))
-    sampled = np.array([contrasts(values[d].sum(axis=0)) for d in draws])
-    lo, hi = np.quantile(sampled, [.025, .975], axis=0)
-    hours = windy[windy.rider == "all"].groupby("band", observed=True).size().reindex(bands)
-    rows = [dict(measure=n, band=b, estimate=point[i, j], low=lo[i, j], high=hi[i, j], hours=hours[b])
-            for i, n in enumerate(names) for j, b in enumerate(bands)]
-    return pd.DataFrame(rows)
+    tables = []
+    for band in BANDS[1:]:
+        hours = windy[windy.band == band]
+        sums = hours.groupby(["month", "rider"])[["classic", "ebike", "classic_calm", "ebike_calm"]].sum()
+        sums = sums.unstack("rider").reindex(months, fill_value=0)
+        effects = bootstrap_months(sums, departure_changes).rename_axis("measure").reset_index()
+        effects.insert(1, "band", band)
+        tables.append(effects.assign(hours=hours.hour.nunique()))
+    return pd.concat(tables, ignore_index=True)
 
 
 # Two groups side by side per wind band, with 95% whiskers; hover shows the interval and the number of hours
-def band_chart(effects, measures, labels, colors, title, ylabel="change vs matched calm hours (%)"):
+def band_chart(effects: pd.DataFrame, measures: Sequence[str], labels: Sequence[str], colors: Sequence[str],
+               title: str, ylabel: str = "change vs matched calm hours (%)") -> go.Figure:
     fig = go.Figure()
     for measure, label, color in zip(measures, labels, colors):
         r = effects[effects.measure == measure]
@@ -200,7 +218,7 @@ SHORE_LABELS = ["< 0.5 km", "0.5-1 km", "1-3 km", "3+ km"]
 
 
 # Distance (km) from each point to the shoreline, on a flat local projection
-def shore_km(lat, lng):
+def shore_km(lat: ArrayLike, lng: ArrayLike) -> np.ndarray:
     kx, ky = 111.32 * np.cos(np.radians(41.88)), 110.57
     p = np.c_[np.asarray(lng) * kx, np.asarray(lat) * ky][:, None, :]
     a = np.c_[SHORE[:-1, 1] * kx, SHORE[:-1, 0] * ky][None]
@@ -209,40 +227,54 @@ def shore_km(lat, lng):
     return np.linalg.norm(p - (a + t[..., None] * (b - a)), axis=-1).min(axis=1)
 
 
-# For every docking station and month: departures in windy (5 m/s or more) dry hours, and the departures expected from
-# calm dry hours of the same month, clock hour, day type and temperature band. Station-months with fewer than 30
-# departures, and each station's first and last month, are left out.
-def station_months(panel):
+# Departures per docking station and hour, cached
+def station_departures() -> pd.DataFrame:
     cache = paths.out(2) / "station_hours.parquet"
     if cache.exists():
-        counts = pd.read_parquet(cache)
-    else:
-        parts = []
-        for month in pd.period_range(paths.WINDOW[0], pd.Timestamp(paths.WINDOW[1]) - pd.Timedelta(days=1), freq="M"):
-            r = pd.read_parquet(SLIM / f"{month}.parquet", columns=["started_at", "bike", "skey", "s_rack"])
-            r = r[r.bike.isin(["classic", "ebike"]) & r.skey.notna() & ~r.s_rack]
-            parts.append(r.groupby([r.skey, r.started_at.dt.floor("h").rename("hour")]).size().rename("n").reset_index())
-        counts = pd.concat(parts, ignore_index=True)
-        counts.to_parquet(cache, index=False)
+        return pd.read_parquet(cache)
+    parts = []
+    for month in pd.period_range(paths.WINDOW[0], pd.Timestamp(paths.WINDOW[1]) - pd.Timedelta(days=1), freq="M"):
+        r = pd.read_parquet(SLIM / f"{month}.parquet", columns=["started_at", "bike", "skey", "s_rack"])
+        r = r[r.bike.isin(["classic", "ebike"]) & r.skey.notna() & ~r.s_rack]
+        hour = r.started_at.dt.floor("h").rename("hour")
+        parts.append(r.groupby([r.skey, hour]).size().rename("n").reset_index())
+    counts = pd.concat(parts, ignore_index=True)
+    counts.to_parquet(cache, index=False)
+    return counts
+
+
+# Keep station-months with at least 30 departures, without each station's first and last month (often incomplete)
+def active_months(counts: pd.DataFrame) -> pd.DataFrame:
+    total = counts.groupby(["skey", "month"]).n.sum()
+    active = total[total >= 30].reset_index()
+    month = active.groupby("skey").month
+    inside = active.month.ne(month.transform("min")) & active.month.ne(month.transform("max"))
+    return counts.merge(active.loc[inside, ["skey", "month"]])
+
+
+# For every docking station and month: departures in windy dry hours, and the departures expected from calm dry hours of
+# the same month, clock hour, day type and temperature band
+def station_months(panel: pd.DataFrame) -> pd.DataFrame:
     keys = ["month", "clock", "weekend", "temp_band"]
     hours = panel[panel.rider.eq("all") & panel.rain.eq(0)].copy()
-    hours["kind"] = np.select([hours.wind < 3, hours.wind >= 5], ["calm", "windy"], "other")
-    counts = counts.assign(month=counts.hour.dt.to_period("M"))
-    active = counts.groupby(["skey", "month"]).n.sum().loc[lambda s: s >= 30].reset_index()
-    first, last = (active.groupby("skey").month.transform(f) for f in ("min", "max"))
-    active = active.loc[active.month.ne(first) & active.month.ne(last), ["skey", "month"]]
-    d = counts.merge(active).drop(columns="month").merge(hours[["hour", "kind"] + keys], on="hour")
-    dep = d.groupby(["skey"] + keys + ["kind"]).n.sum().unstack(fill_value=0)
+    hours["kind"] = np.select([hours.wind < CALM, hours.wind >= WINDY], ["calm", "windy"], "other")
+    # counted from the weather, so hours without any departure at a station count too
     n_hours = hours.groupby(keys + ["kind"]).size().unstack(fill_value=0).add_suffix("_hours")
-    cells = dep.join(n_hours, on=keys).query("calm_hours >= 3 and windy_hours > 0")
+
+    counts = station_departures()
+    counts["month"] = counts.hour.dt.to_period("M")
+    trips = active_months(counts).merge(hours[["hour", "kind"] + keys[1:]], on="hour")
+    cells = trips.groupby(["skey"] + keys + ["kind"]).n.sum().unstack(fill_value=0).join(n_hours, on=keys)
+    cells = cells[cells.calm_hours.ge(MIN_CALM) & cells.windy_hours.gt(0)].copy()
     cells["expected"] = cells.calm / cells.calm_hours * cells.windy_hours
-    out = cells.groupby(["skey", "month"])[["windy", "expected"]].sum().reset_index()
-    st = pd.read_parquet(paths.DIVVY / "stations.parquet").set_index("station_id")
-    return out.join(st[["name", "lat", "lng"]], on="skey")
+
+    by_month = cells.groupby(["skey", "month"])[["windy", "expected"]].sum().reset_index()
+    info = pd.read_parquet(paths.DIVVY / "stations.parquet").set_index("station_id")[["name", "lat", "lng"]]
+    return by_month.join(info, on="skey")
 
 
 # One row per station with enough windy-hour exposure: change vs calm hours and distance to the shore
-def stations(months, minimum=100):
+def stations(months: pd.DataFrame, minimum: int = 100) -> pd.DataFrame:
     s = months.groupby(["skey", "name", "lat", "lng"])[["windy", "expected"]].sum().reset_index()
     s = s[s.expected.ge(minimum)].copy()
     s["pct"] = 100 * (s.windy / s.expected - 1)
@@ -250,25 +282,24 @@ def stations(months, minimum=100):
     return s
 
 
-# Change in departures in windy hours by distance to the shore, 95% intervals from resampling calendar months
-def shore_effects(months, s, seed=401):
-    m = months[months.skey.isin(s.skey)].merge(s[["skey", "shore_km"]])
-    m["band"] = pd.cut(m.shore_km, SHORE_BANDS, labels=SHORE_LABELS, right=False)
-    t = m.groupby(["month", "band"], observed=True)[["windy", "expected"]].sum().unstack(fill_value=0)
-    windy, expected = t["windy"].to_numpy(), t["expected"].to_numpy()
-    draws = np.random.default_rng(seed).integers(len(t), size=(2000, len(t)))
-    change = lambda w, e: 100 * (w / e - 1)
-    with_gap = lambda c: np.c_[c, c[..., 0] - c[..., -1]]          # shore band minus the inland band, in points
-    sampled = with_gap(change(windy[draws].sum(1), expected[draws].sum(1)))
-    lo, hi = np.quantile(sampled, [.025, .975], axis=0)
-    n = s.groupby(pd.cut(s.shore_km, SHORE_BANDS, labels=SHORE_LABELS, right=False), observed=False).size()
-    return pd.DataFrame(dict(estimate=with_gap(change(windy.sum(0), expected.sum(0))[None])[0], low=lo, high=hi,
-                             stations=[*n.to_numpy(), np.nan]),
-                        index=[*t["windy"].columns, f"{SHORE_LABELS[0]} minus {SHORE_LABELS[-1]} (pp)"])
+# Change in windy hours per distance band, and how much worse the shore does than the inland band
+def shore_changes(sums: pd.DataFrame) -> pd.DataFrame:
+    change = pd.DataFrame({b: 100 * (sums["windy"][b] / sums["expected"][b] - 1) for b in SHORE_LABELS})
+    shore, inland = SHORE_LABELS[0], SHORE_LABELS[-1]
+    change[f"{shore} minus {inland} (pp)"] = change[shore] - change[inland]
+    return change
+
+
+# Change in departures in windy hours by distance to the shore
+def shore_effects(months: pd.DataFrame, s: pd.DataFrame) -> pd.DataFrame:
+    band = pd.cut(s.shore_km, SHORE_BANDS, labels=SHORE_LABELS, right=False).astype(str)
+    m = months.merge(s[["skey"]].assign(band=band))
+    sums = m.groupby(["month", "band"])[["windy", "expected"]].sum().unstack(fill_value=0)
+    return bootstrap_months(sums, shore_changes).assign(stations=band.value_counts())
 
 
 # Stations coloured by their change in windy hours, sized by their expected departures
-def station_map(s):
+def station_map(s: pd.DataFrame) -> go.Figure:
     s = s.assign(pct_shown=s.pct.clip(-25, 25)).sort_values("expected")
     fig = px.scatter_map(s, lat="lat", lon="lng", color="pct_shown", size="expected", size_max=16, hover_name="name",
                          hover_data={"pct": ":+.1f", "expected": ":.0f", "shore_km": ":.1f", "pct_shown": False,
@@ -286,7 +317,7 @@ def station_map(s):
 
 
 # Ride-time change by 1 m/s bin of wind along the trip (the P2 table, rebuilt if missing)
-def headwind_table():
+def headwind_table() -> pd.DataFrame:
     f = paths.RQ[2] / "slowdown_pooled.csv"
     if not f.exists():
         rq2_wind.main()
@@ -294,7 +325,7 @@ def headwind_table():
 
 
 # Median ride time and how often riders face a headwind, in one riding season
-def exposure(year=2024):
+def exposure(year: int = 2024) -> pd.DataFrame:
     w = load()[["time_local", "wind_speed_10m", "wind_direction_10m"]].set_axis(["hr", "ws", "wd"], axis=1)
     s = rq2_wind.sample(year)
     rows = []
@@ -307,7 +338,7 @@ def exposure(year=2024):
 
 
 # Seconds gained or lost on a median ride at 5 m/s of tailwind and headwind
-def seconds_at_5(table, exp):
+def seconds_at_5(table: pd.DataFrame, exp: pd.DataFrame) -> pd.DataFrame:
     pct = rq2_wind.summary_table(table)
     out = pct.join(exp.median_min)
     out["tailwind (s)"] = out["5 m/s tailwind"] / 100 * out.median_min * 60
@@ -316,7 +347,7 @@ def seconds_at_5(table, exp):
 
 
 # Ride time by wind along the trip, with next week's wind as a placebo
-def headwind_chart(table):
+def headwind_chart(table: pd.DataFrame) -> go.Figure:
     fig = go.Figure()
     lines = [("classic", "member", plots.CLASSIC, "classic, member", "solid"),
              ("classic", "casual", plots.PAL["aqua"], "classic, casual", "solid"),
