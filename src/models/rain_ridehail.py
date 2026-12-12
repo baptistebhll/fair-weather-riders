@@ -233,7 +233,7 @@ def distance_chart():
     axs[1].grid(axis="y", visible=False)
     axs[1].set_axisbelow(True)
     axs[1].set(xlabel="% of trips", title="Who the rain adds: share of the extra trips")
-    axs[1].legend(loc="lower right")
+    axs[1].legend(loc="upper center", bbox_to_anchor=(0.5, -0.22), ncol=2)
     return fig
 
 
