@@ -48,6 +48,19 @@ def panel(rh: pd.Series, bikes: pd.Series, wet: pd.Series) -> pd.DataFrame:
 KEYS = ["year", "month", "daytype", "clock"]
 
 
+def count_deviations(P: pd.DataFrame, N: pd.DataFrame) -> pd.DataFrame:
+    """Like panel() for other counts per 15-min bin (columns of N, missing = 0 on days that have any): each count c,
+    e_c its mean over clean bins of the same year, month, day type and clock time, and y_c = log(c + 1) - log(e_c + 1)."""
+    X = P[KEYS + ["clean"]].join(N)
+    out = pd.DataFrame(index=P.index)
+    for c in N:
+        e = X[X.clean].groupby(KEYS)[c].mean().rename("e")
+        out[c] = X[c]
+        out[f"e_{c}"] = X.join(e, on=KEYS)["e"]
+        out[f"y_{c}"] = np.log(X[c] + 1) - np.log(out[f"e_{c}"] + 1)
+    return out
+
+
 def ratio_deviations(P: pd.DataFrame, R: pd.DataFrame) -> pd.DataFrame:
     """For each column of R (a positive ratio per 15-min bin, like fare per mile), y_<col> = log x - log(mean of x over
     clean bins of the same year, month, day type and clock time). Rows follow P, which gives the keys and clean bins."""

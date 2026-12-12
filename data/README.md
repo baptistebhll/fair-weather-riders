@@ -41,6 +41,8 @@ python -m src.data.panels.trip_tables      # trips with station distance and bea
   `python -m src.data.ridehail.portal_tnp links` writes `raw/portal/tnp15_csv/links.html` (62 links); save every CSV
   in that folder (any names, duplicates are fine), then `python -m src.data.ridehail.portal_tnp import` turns them into
   the monthly files and lists any incomplete day.
+- The same counts split by trip distance (under 1, 1-2, 2-5, over 5 miles), with tips: `links dist15`, save the CSVs in
+  `raw/portal/tnp15_dist_csv/`, then `import dist15`. Without them, the notebook skips the distance and tip sections.
 
 The rain and ride-hail story runs as `python -m src.models.rq1_rain`, then `rain_ridehail_analysis.ipynb`.
 

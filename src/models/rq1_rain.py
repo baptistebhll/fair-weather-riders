@@ -8,7 +8,9 @@ On top of the % curves, the module gives:
   the most the lost Divvy trips can explain of the ride-hail gain;
 - a placebo: the same clock times on dry days of the same year, month and day type, which should show no effect;
 - the effect by rain intensity, day type, time of day and year;
-- ride-hail prices and trips around the onset: fare per trip and per mile, trip length, speed, pooled share.
+- rain ends: how fast both modes return to a dry day once the rain stops;
+- ride-hail prices and trips around the onset: fare per trip and per mile, trip length, speed, pooled share;
+- ride-hail trips by distance band (which trips does the rain add?), tips, and the fare per trip within a band.
 
 Run from the repository root:  python -m src.models.rq1_rain        (~10 s once the onsets exist; data/processed/rq1_rain/)
 """
@@ -29,6 +31,11 @@ WINDOWS = [("-120 to -30", -8, -2), ("-30 to 0", -2, 0), ("0 to 15", 0, 1), ("15
 MAIN = ("30 to 120", 2, 8)                                             # the window of the groups and prices
 AFTER = (0, 16)                                                        # bins summed for trips lost / gained: 0 to 240 min
 PRE = (-8, -3)                                                         # the storm's own level: 120 to 30 min before
+END_WINDOWS = [("-120 to -60", -8, -4), ("-60 to 0", -4, 0), ("0 to 30", 0, 2), ("30 to 60", 2, 4), ("60 to 120", 4, 8),
+               ("120 to 240", 8, 16)]                                  # around rain ends, against a dry day only
+END_DRY = 240                                                          # rain ends kept: >= 4 h dry afterwards
+BANDS = {"0-1": "d0_1", "1-2": "d1_2", "2-5": "d2_5", "5+": "d5"}      # portal distance band -> column name
+TIPS = {"tip_trip": "tip per trip", "tipped": "share of trips with a tip", "tip_fare": "tip per dollar of fare"}
 RATIOS = {"fare_trip": "fare per trip", "fare_mile": "fare per mile", "miles_trip": "miles per trip",
           "mins_trip": "minutes per trip", "mph": "speed (mph)", "shared": "pooled share"}
 
@@ -39,9 +46,9 @@ def pct(x):
 
 
 # --------------------------------------------------------------------------------------------------- event bins
-def event_bins(P: pd.DataFrame, onsets: pd.DataFrame, ycols=None, keep=()) -> pd.DataFrame:
+def event_bins(P: pd.DataFrame, onsets: pd.DataFrame, ycols=None, keep=(), own: bool = True) -> pd.DataFrame:
     """Per onset, bins j = -10..+20 around the onset bin, each y minus its mean over j in PRE (kept as pre_<y>).
-    Columns in keep are carried along unchanged."""
+    With own=False, y stays the deviation from the dry-day reference (pre_<y> = 0). Columns in keep are carried along."""
     ycols = list(ycols or [f"y_{m}" for m in MODES])
     rows = []
     for t in onsets.t:
@@ -52,7 +59,7 @@ def event_bins(P: pd.DataFrame, onsets: pd.DataFrame, ycols=None, keep=()) -> pd
         w["j"] = ((w.index - t0) / pd.Timedelta("15min")).astype(int)
         pre = w[(w.j >= PRE[0]) & (w.j <= PRE[1])]
         for c in ycols:
-            w[f"pre_{c}"] = pre[c].mean()
+            w[f"pre_{c}"] = pre[c].mean() if own else 0.0
             w[c] -= w[f"pre_{c}"]
         w["event"], w["date"] = t, t.normalize()
         rows.append(w.reset_index(drop=True))
@@ -85,10 +92,10 @@ def effects(B: pd.DataFrame, windows, rng, cols=None) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def summary(W: pd.DataFrame) -> pd.DataFrame:
+def summary(W: pd.DataFrame, windows=WINDOWS) -> pd.DataFrame:
     """Divvy and ride-hail effect per window, in %, with 95% CIs."""
     t = W.assign(effect=W.apply(lambda r: f"{r.pct:+.1f} [{r.lo:+.1f}, {r.hi:+.1f}]", axis=1), mode=W["mode"].map(MODES))
-    return t.pivot(index="window", columns="mode", values="effect").reindex([w[0] for w in WINDOWS])
+    return t.pivot(index="window", columns="mode", values="effect").reindex([w[0] for w in windows])
 
 
 # --------------------------------------------------------------------------------------------------- trips in numbers
@@ -195,6 +202,66 @@ def ratios(F: pd.DataFrame) -> pd.DataFrame:
     return R.where(R > 0).replace(np.inf, np.nan)
 
 
+# --------------------------------------------------------------------------------------------------- distance and tips
+def band_tables(D: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """From the distance-band sums (portal_tnp.load_dist15): trips per 15-min bin and band (columns of BANDS), and
+    ratios per bin: tip per trip, share of trips with a tip, tip per dollar of fare, and fare per trip in each band
+    (fare_<band>), which compares trips of similar length."""
+    D = D.assign(band=D.dist.map(BANDS))
+    N = D.pivot_table(index="t", columns="band", values="n", aggfunc="sum").reindex(columns=list(BANDS.values()))
+    S = D.groupby("t")[["n_tip", "s_tip", "n_tipped", "s_fare"]].sum()
+    R = pd.DataFrame({"tip_trip": S.s_tip / S.n_tip, "tipped": S.n_tipped / S.n_tip, "tip_fare": S.s_tip / S.s_fare})
+    F = D.pivot_table(index="t", columns="band", values=["s_fare", "n_fare"], aggfunc="sum")
+    for b in BANDS.values():
+        R[f"fare_{b}"] = F["s_fare"][b] / F["n_fare"][b]
+    return N.fillna(0), R.where(R > 0).replace(np.inf, np.nan)
+
+
+def band_trips(B: pd.DataFrame, rng, bands=tuple(BANDS.values()), n: int = 2000) -> pd.DataFrame:
+    """Per distance band: ride-hail trips gained per storm in the first 4 h (95% CI), the trips expected without rain,
+    and the band's share of the gain (95% CI) next to its share of the expected trips. Storms with every band."""
+    bands = list(bands)
+    X = None
+    for b in bands:
+        x = excess(B, b).rename(columns={"excess": b, "cf": f"cf_{b}"})
+        X = x if X is None else X.merge(x, on=["event", "date"])
+    d = X.groupby("date")[bands].sum()
+    i = rng.integers(0, len(d), (n, len(d)))
+    tot = d.values.sum(1)
+    cf = X[[f"cf_{b}" for b in bands]].sum()
+    rows = []
+    for b in bands:
+        mu, a, h = boot_dates(X, b, rng)
+        bs = d[b].values[i].sum(1) / tot[i].sum(1)
+        rows.append(dict(band=b, trips=mu, lo=a, hi=h, expected=X[f"cf_{b}"].mean(), share=d[b].sum() / tot.sum(),
+                         share_lo=np.percentile(bs, 2.5), share_hi=np.percentile(bs, 97.5),
+                         expected_share=cf[f"cf_{b}"] / cf.sum(), onsets=len(X)))
+    return pd.DataFrame(rows)
+
+
+def distance_and_tips(P: pd.DataFrame, on: pd.DataFrame, rng, o) -> None:
+    """Ride-hail by distance band and tips around the onsets; writes dist_* and tips_* tables."""
+    D = portal_tnp.load_dist15()
+    if D.empty:
+        print("\nno distance-band data: python -m src.data.ridehail.portal_tnp links dist15")
+        return
+    N, R = band_tables(D)
+    Y, Z = storms.count_deviations(P, N), storms.ratio_deviations(P, R.reindex(P.index))
+    bands = list(BANDS.values())
+    B = event_bins(P.join(Y).join(Z), on,
+                   ycols=[f"y_{b}" for b in bands] + list(Z.columns), keep=bands + [f"e_{b}" for b in bands])
+    wins, bins = WINDOWS + [MAIN], [(j, j, j + 1) for j in sorted(B.j.unique())]
+    for name, cols in [("dist", {b: f"y_{b}" for b in bands}), ("tips", {c: f"y_{c}" for c in R.columns})]:
+        effects(B, wins, rng, cols).to_csv(o / f"{name}_windows.csv", index=False)
+        C = effects(B, bins, rng, cols)
+        C.assign(min=15 * C.window).to_csv(o / f"{name}_curves.csv", index=False)
+    T = band_trips(B, rng)
+    T.to_csv(o / "dist_trips.csv", index=False)
+    print("\nride-hail trips gained per storm by distance band:\n", T.round(3).to_string(index=False))
+    W = pd.read_csv(o / "tips_windows.csv")
+    print("\ntips and fares,", MAIN[0], "min:\n", W[W.window == MAIN[0]].round(1).to_string(index=False))
+
+
 # --------------------------------------------------------------------------------------------------- plots
 def plot_curves(curves: pd.DataFrame, ax=None, title="Trips around rain onsets"):
     """Mean Divvy and ride-hail curves (% vs a dry day) by minutes from onset, with 95% CI bands."""
@@ -251,6 +318,17 @@ def main():
     CP.assign(min=15 * CP.window).to_csv(o / "placebo_curves.csv", index=False)
     print(f"\nplacebo ({len(fake)} fake onsets):\n", summary(WP).to_string())
 
+    E = rain_1min.ends(rain_1min.load_minutes(["wet", "precip_in"]))
+    E = E[(E.dry_after_min >= END_DRY) & E.t.dt.normalize().isin(set(P.day))].reset_index(drop=True)
+    E.to_csv(o / "ends.csv", index=False)
+    BE = event_bins(P, E, own=False)
+    WE = effects(BE, END_WINDOWS, rng)
+    WE.to_csv(o / "end_windows.csv", index=False)
+    CE = effects(BE, [(j, j, j + 1) for j in sorted(BE.j.unique())], rng)
+    CE.assign(min=15 * CE.window).to_csv(o / "end_curves.csv", index=False)
+    print(f"\nrain ends ({len(E)}), vs a dry day:\n",
+          summary(WE, END_WINDOWS).to_string())
+
     G = by_group(B, groups(on), rng)
     G.to_csv(o / "groups.csv", index=False)
     print("\nby group,", MAIN[0], "min:\n", G[["split", "group", "mode", "pct", "lo", "hi", "onsets"]].round(1)
@@ -265,6 +343,7 @@ def main():
         CR = effects(BR, [(j, j, j + 1) for j in sorted(BR.j.unique())], rng, cols)
         CR.assign(min=15 * CR.window).to_csv(o / "ridehail_ratio_curves.csv", index=False)
         print("\nride-hail trips,", MAIN[0], "min:\n", R[R.window == MAIN[0]].round(1).to_string(index=False))
+    distance_and_tips(P, on, rng, o)
 
 
 if __name__ == "__main__":

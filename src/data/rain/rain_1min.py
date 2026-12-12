@@ -133,6 +133,37 @@ def onsets(m: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows).sort_values("t").reset_index(drop=True)
 
 
+def ends(m: pd.DataFrame, min_len: int = 30, min_in: float = 0.02) -> pd.DataFrame:
+    """Rain ends, the mirror of onsets: t is the first dry minute after a rain spell that is followed by >= 2 h dry
+    (<= 20 missing minutes), Apr-Oct, 06:00-20:59. A spell is a run of wet minutes with gaps under 2 h; it must last
+    >= min_len minutes and bring >= min_in inches. Columns: t, start (the spell's first wet minute), len_min, total_in and
+    dry_after_min, the minutes until the next wet minute (capped at 600)."""
+    rows = []
+    for _, mm in m.groupby(m.index.year):
+        wet = mm["wet"].fillna(0).values
+        p = mm["precip_in"].fillna(0).values
+        miss = mm["wet"].isna().values
+        t = mm.index
+        w = np.flatnonzero(wet > 0)
+        if len(w) == 0:
+            continue
+        cut = np.flatnonzero(np.diff(w) >= 120)                  # last wet minute of each spell but the final one
+        starts, lasts = w[np.r_[0, cut + 1]], w[np.r_[cut, len(w) - 1]]
+        nxt = np.r_[starts[1:], len(t) + 600]
+        for a, b, c in zip(starts, lasts, nxt):
+            e = b + 1
+            if e + 120 > len(t) or miss[e:e + 120].sum() > 20:
+                continue
+            te = t[e]
+            if not (4 <= te.month <= 10 and 6 <= te.hour < 21):
+                continue
+            total = p[a:e].sum()
+            if e - a < min_len or total < min_in:
+                continue
+            rows.append(dict(t=te, start=t[a], len_min=int(e - a), total_in=total, dry_after_min=int(min(c - e, 600))))
+    return pd.DataFrame(rows).sort_values("t").reset_index(drop=True)
+
+
 # --------------------------------------------------------------------------------------------------- build / load
 def build(years=YEARS) -> pd.DataFrame:
     """Read both gauges, then write the minute table, the file check and the onsets."""
