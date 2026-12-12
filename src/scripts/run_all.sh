@@ -14,12 +14,12 @@ if [[ "${1:-all}" != "analyses" ]]; then
   # weather and the shared trip table
   $PY -m src.data.weather.weather_loop
   $PY -m src.data.panels.trip_tables
-  # RQ1: 1-minute rain gauges (Mar-Nov) and city-wide ride-hail counts per 15 min
+  # RQ1: 1-minute rain gauges (Mar-Nov) and city-wide ride-hail counts per 15 min (Apr-Oct, the onset months)
   for st in MDW ORD; do
     for y in 2023 2024; do $PY -m src.data.rain.rain_1min pull $st $y; done
   done
   $PY -m src.data.rain.rain_1min build
-  $PY -m src.data.ridehail.portal_tnp tnp15 n26f-ihde 2024 4-6
+  for y in 2023 2024; do $PY -m src.data.ridehail.portal_tnp tnp15 n26f-ihde $y 4-10; done
 fi
 
 for rq in rq1_rain rq2_wind rq3_ebike; do
