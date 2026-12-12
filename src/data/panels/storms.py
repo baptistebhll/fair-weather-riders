@@ -38,9 +38,22 @@ def panel(rh: pd.Series, bikes: pd.Series, wet: pd.Series) -> pd.DataFrame:
     P["day"], P["year"], P["month"] = P.index.normalize(), P.index.year, P.index.month
     P["clock"] = P.index - P.day
     P["daytype"] = (P.index.dayofweek >= 5) | P.day.isin(HOL)
-    clean = clean_mask(wet, P.index)
-    keys = ["year", "month", "daytype", "clock"]
+    P["clean"] = clean = clean_mask(wet, P.index)
     for m in MODES:
-        P[f"e_{m}"] = P.join(P[clean].groupby(keys)[m].mean().rename("e"), on=keys)["e"]
+        P[f"e_{m}"] = P.join(P[clean].groupby(KEYS)[m].mean().rename("e"), on=KEYS)["e"]
         P[f"y_{m}"] = np.log(P[m] + 1) - np.log(P[f"e_{m}"] + 1)
     return P
+
+
+KEYS = ["year", "month", "daytype", "clock"]
+
+
+def ratio_deviations(P: pd.DataFrame, R: pd.DataFrame) -> pd.DataFrame:
+    """For each column of R (a positive ratio per 15-min bin, like fare per mile), y_<col> = log x - log(mean of x over
+    clean bins of the same year, month, day type and clock time). Rows follow P, which gives the keys and clean bins."""
+    X = P[KEYS + ["clean"]].join(R)
+    out = pd.DataFrame(index=P.index)
+    for c in R:
+        e = X[X.clean].groupby(KEYS)[c].mean().rename("e")
+        out[f"y_{c}"] = np.log(X[c]) - np.log(X.join(e, on=KEYS)["e"])
+    return out

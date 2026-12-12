@@ -2,12 +2,15 @@
 portal (one query per month, about 1 min each). Start times are "rounded to the nearest 15 minutes": a trip labelled t
 started in [t - 7.5, t + 7.5) min.
 
-    python -m src.data.ridehail.portal_tnp tnp15 n26f-ihde 2024 4-6      # resumable, one file per month in data/raw/portal/"""
+    python -m src.data.ridehail.portal_tnp tnp15 n26f-ihde 2024 4-6      # resumable, one file per month in data/raw/portal/
+    python -m src.data.ridehail.portal_tnp links                         # or, when the API times out: one link per week
+    python -m src.data.ridehail.portal_tnp import                        # to save by hand in data/raw/portal/tnp15_csv/"""
 from __future__ import annotations
 
 import os
 import sys
 import time
+from pathlib import Path
 
 
 import pandas as pd
@@ -90,6 +93,49 @@ def pull_city15_month(dataset: str, year: int, month: int) -> None:
 
 
 
+def week_links(dataset: str = "n26f-ihde", years=(2023, 2024), months=(4, 10)) -> Path:
+    """Write tnp15_csv/links.html: one CSV link per week of the given months, the same query as pull_city15_month, to
+    download by hand in a browser when the API times out on whole months."""
+    from urllib.parse import quote, urlencode
+    items = []
+    for y in years:
+        a, end = pd.Timestamp(y, months[0], 1), pd.Timestamp(y, months[1], 1) + pd.offsets.MonthBegin(1)
+        while a < end:
+            b = min(a + pd.Timedelta(days=7), end)
+            q = {"$select": CITY15_SELECT, "$group": CITY15_GROUP, "$limit": 50_000,
+                 "$where": f"trip_start_timestamp >= '{a:%Y-%m-%dT%H:%M:%S}' AND trip_start_timestamp < '{b:%Y-%m-%dT%H:%M:%S}'"}
+            url = f"https://{DOMAIN}/resource/{dataset}.csv?" + urlencode(q, quote_via=quote)
+            items.append(f"<li><a href='{url}'>{a:%Y-%m-%d} to {b - pd.Timedelta(days=1):%Y-%m-%d}</a></li>")
+            a = b
+    f = RAW / "tnp15_csv" / "links.html"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text("<!DOCTYPE html><meta charset='utf-8'><title>Ride-hail weeks</title><style>a:visited{color:#999}</style>"
+                 f"<p>Save every CSV in this folder, then run <code>python -m src.data.ridehail.portal_tnp import</code>.</p>"
+                 f"<ol>{''.join(items)}</ol>", encoding="utf-8")
+    print(f"{len(items)} links in {f}")
+    return f
+
+
+def import_csv(dataset: str = "n26f-ihde", src=None) -> pd.DataFrame:
+    """Turn CSVs of the same query, downloaded by hand from the portal (any name, any period, overlaps allowed), into the
+    monthly files of pull_city15_month. Returns the number of 15-min bins per day, to spot missing weeks."""
+    src = src or RAW / "tnp15_csv"
+    fs = sorted(src.glob("*.csv"))
+    if not fs:
+        raise SystemExit(f"no CSV in {src}")
+    x = pd.concat([pd.read_csv(f, dtype={"shared_trip_authorized": str}) for f in fs], ignore_index=True)
+    x["t"] = pd.to_datetime(x.pop("trip_start_timestamp"))
+    x["shared_trip_authorized"] = x["shared_trip_authorized"].str.capitalize()   # same text as the JSON pull
+    x = x.drop_duplicates(["t", "shared_trip_authorized"]).sort_values("t")
+    out = RAW / "tnp15"
+    out.mkdir(parents=True, exist_ok=True)
+    for (y, m), g in x.groupby([x.t.dt.year, x.t.dt.month]):
+        g.to_parquet(out / f"{dataset}_{y}-{m:02d}.parquet", index=False)
+    bins = x.groupby(x.t.dt.normalize()).t.nunique()
+    print(f"{len(fs)} CSV, {len(x)} rows, {int(x.n.sum()):,} trips, {len(bins)} days")
+    return bins
+
+
 # --------------------------------------------------------------------------------------------------- loader
 def load_city15(months=range(3, 12)) -> pd.Series:
     """City-wide ride-hail trips (pooled or not) per 15-min bin, for the bins in the pulled months (empty if none)."""
@@ -102,6 +148,21 @@ def load_city15(months=range(3, 12)) -> pd.Series:
     return x.groupby("t").n.sum().rename("rh")
 
 
+SUMS = ["n", "n_shared", "n_fare", "s_fare", "n_miles", "s_miles", "n_secs", "s_secs"]
+
+
+def load_city15_full(months=range(3, 12)) -> pd.DataFrame:
+    """City-wide ride-hail sums per 15-min bin: trips, pooled trips (n_shared), and fare, miles and seconds with the
+    number of trips that report each. Fares are rounded to $2.50 by the portal and exclude tips."""
+    fs = sorted((RAW / "tnp15").glob("*.parquet"))
+    if not fs:
+        return pd.DataFrame(columns=SUMS, dtype=float)
+    x = pd.concat([pd.read_parquet(f) for f in fs]).drop_duplicates(["t", "shared_trip_authorized"])
+    x = x[x.t.dt.month.isin(list(months))]
+    x["n_shared"] = x.n.where(x.shared_trip_authorized.str.lower() == "true", 0)
+    return x.groupby("t")[SUMS].sum()
+
+
 if __name__ == "__main__":
     cmd, *a = sys.argv[1:] or ["help"]
     if cmd == "tnp15":
@@ -109,5 +170,11 @@ if __name__ == "__main__":
         m0, m1 = map(int, mm.split("-"))
         for m in range(m0, m1 + 1):
             pull_city15_month(ds, int(y), m)
+    elif cmd == "links":
+        week_links(*a)
+    elif cmd == "import":
+        b = import_csv(*a)
+        for (y, m), g in b.groupby([b.index.year, b.index.month]):
+            print(f"{y}-{m:02d}: {len(g)} days, {int((g < 96).sum())} with fewer than 96 bins")
     else:
         raise SystemExit(__doc__)
