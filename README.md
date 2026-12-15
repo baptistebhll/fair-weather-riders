@@ -1,6 +1,6 @@
 # Fair-weather riders: what Chicago's weather does to a Divvy ride
 
-**Data story:** https://claude.ai/artifact/WEvUk3gpKyfJT6KSNDqu5C
+**Data story:** https://epfl-ada.github.io/ada2026-ada-2026-project-group-61/ (built from `all_rq_together.ipynb` by `website/build.py`)
 
 ## Abstract
 We study how the weather changes the way people use Divvy, Chicago's bike-share system, using all 24 million trips from January 2021 to May 2025, hourly and minute-level weather, and city-wide Uber/Lyft counts. When rain starts, do riders give up and take a car instead? Do cold and rain push them onto e-bikes? How much does a headwind slow a ride, and does a tailwind give the time back? To separate weather from season, each analysis compares like with like: the same storm minute by minute, the same route in the same hour, the same station in the same month.

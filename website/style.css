@@ -1,0 +1,465 @@
+/* The Lakefront Ledger: one column of newsprint */
+
+:root {
+  --paper: #f4f0e6;
+  --ink: #1c1b18;
+  --ink-soft: #4b4840;
+  --rule: #1c1b18;
+  --hair: #cfc8b8;
+  --accent: #8a2f1d;
+  --serif: "Newsreader", Georgia, "Times New Roman", serif;
+  --sans: "Libre Franklin", "Franklin Gothic Book", "Helvetica Neue", Arial, sans-serif;
+  --measure: 38em;
+}
+
+* { box-sizing: border-box; }
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0 auto;
+  padding: 0 1.25rem 4rem;
+  max-width: calc(var(--measure) + 2.5rem);
+  font-family: var(--serif);
+  font-size: 1.125rem;
+  line-height: 1.6;
+  font-optical-sizing: auto;
+  font-variant-numeric: oldstyle-nums proportional-nums;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  overflow-x: hidden;
+}
+
+a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+a:hover { text-decoration-thickness: 2px; }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+p { margin: 0 0 1em; }
+strong { font-weight: 650; }
+
+.skip {
+  position: absolute; left: -999px; top: 0;
+  background: var(--ink); color: var(--paper); padding: .5em 1em;
+  font-family: var(--sans); font-size: .85rem;
+}
+.skip:focus { left: 1rem; }
+
+/* Masthead */
+
+/* The landing, after the NYT's big openers: the nameplate bar, the art full-bleed, then the headline on the plain page.
+   It fills the screen exactly: hero.js sets --vw (the width without a scrollbar) and --fit (shrinks the type on short screens). */
+.hero {
+  display: flex;
+  flex-direction: column;
+  width: var(--vw, 100vw);
+  height: 100vh;
+  height: 100svh;
+  margin: 0 0 3rem calc(50% - var(--vw, 100vw) / 2);
+  overflow: hidden;
+}
+.flag {
+  flex: none;
+  margin: 0;
+  padding: .55rem 1rem .45rem;
+  text-align: center;
+  border-bottom: 1px solid var(--hair);
+}
+.flag .nameplate { display: block; font-size: clamp(1.25rem, 2.4vw, 1.7rem); line-height: 1.15; }
+.art { position: relative; flex: 1 1 0; min-height: 0; margin: 0; touch-action: pan-y; cursor: crosshair; }
+.art canvas { position: absolute; left: 0; top: 0; display: block; }
+.masthead {
+  flex: none;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 19rem;
+  gap: .5rem 3rem;
+  align-items: start;
+  box-sizing: border-box;
+  width: min(72rem, 100% - 2.5rem);
+  margin: 0 auto;
+  padding: 1.4rem 0 1.2rem;
+  font-size: calc(1rem * var(--fit, 1));
+}
+.headline {
+  margin: 0;
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: clamp(2.5em, 1.6em + 3.4vw, 4.5em);
+  line-height: 1;
+  letter-spacing: -.015em;
+}
+.tagline { margin: .6em 0 0; font-size: clamp(1.08em, 1em + .4vw, 1.32em); line-height: 1.35; color: var(--ink-soft); }
+.credits { margin: .9em 0 0; font-family: var(--sans); font-size: .8em; line-height: 1.5; color: var(--ink-soft); }
+.credits strong { color: var(--ink); font-weight: 600; }
+.legend { grid-column: 2; grid-row: 1; margin: .3em 0 0; font-family: var(--sans); font-size: .74em; line-height: 1.5; color: var(--ink-soft); }
+.legend strong { color: var(--ink); }
+.legend .cold { color: #24589a; font-weight: 600; }
+.legend .warm { color: #be4222; font-weight: 600; }
+/* The hour under the pointer, in a fixed grid: date and hour on the first line, then one slot per reading,
+   so a value changing width moves nothing else */
+.masthead > div { grid-row: 1 / span 2; }
+.readout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, .8fr) minmax(0, 1.2fr) minmax(0, 1fr);
+  grid-template-rows: 1.5em 1.5em;
+  column-gap: 1ch;
+  grid-column: 2; grid-row: 2; align-self: start;
+  margin: .55em 0 0;
+  padding-top: .45em;
+  border-top: 1px solid var(--hair);
+  font-family: var(--sans);
+  font-size: .74em;
+  line-height: 1.5;
+  color: var(--ink);
+  font-variant-numeric: lining-nums tabular-nums;
+  white-space: nowrap;
+}
+.r-date { grid-column: 1 / 4; grid-row: 1; font-weight: 600; }
+.readout:not(.on) .r-date { font-weight: 400; color: var(--ink-soft); }
+.r-time { grid-column: 4; grid-row: 1; justify-self: end; font-weight: 600; }
+.r-rides, .r-temp, .r-wind, .r-wet { grid-row: 2; }
+.r-wet { justify-self: end; }
+.r-wet.dry { color: var(--ink-soft); }
+@media (max-width: 760px) {
+  .masthead { grid-template-columns: minmax(0, 1fr); gap: .7em; padding: 1em 0 .8em; width: calc(100% - 2rem); }
+  .masthead > div, .legend, .readout { grid-column: 1; grid-row: auto; }
+  .readout { margin-top: 0; }
+}
+
+.nameplate {
+  margin: 0;
+  font-family: "UnifrakturMaguntia", var(--serif);
+  font-weight: 400;
+  font-size: clamp(2.4rem, 9vw, 3.9rem);
+  line-height: 1.05;
+  letter-spacing: .005em;
+}
+
+.dateline {
+  margin: .6rem 0 0;
+  padding: .45rem 0 .4rem;
+  border-top: 4px double var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--sans);
+  font-size: .78rem;
+  font-weight: 500;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+/* Editor's note */
+
+.editor { margin-bottom: 3rem; }
+
+.label {
+  margin: 0 0 .8rem;
+  font-family: var(--sans);
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+
+.editor p { font-size: 1.06rem; }
+
+/* Running text set justified, newspaper-fashion; hyphens: auto (on body) keeps the word gaps even */
+.editor p:not(.signature),
+article > p,
+article > ol > li { text-align: justify; }
+@media (max-width: 540px) { /* phone columns are too short to justify without wide gaps */
+  .editor p:not(.signature), article > p, article > ol > li { text-align: left; }
+}
+
+.signature {
+  text-align: right;
+  font-style: italic;
+  color: var(--ink-soft);
+}
+.signature span { font-style: normal; font-variant: small-caps; letter-spacing: .03em; color: var(--ink); }
+
+/* Articles */
+
+article {
+  border-top: 2px solid var(--rule);
+  padding-top: 1.6rem;
+  margin-top: 3.5rem;
+}
+
+article > header { margin-bottom: 1.8rem; }
+
+article h2 {
+  margin: 0 0 .7rem;
+  font-family: var(--serif);
+  font-weight: 650;
+  font-size: clamp(1.9rem, 6vw, 2.55rem);
+  line-height: 1.08;
+  letter-spacing: -.01em;
+  hyphens: manual;
+  text-wrap: balance;
+}
+
+.standfirst {
+  margin: 0 0 1.1rem;
+  font-size: 1.25rem;
+  line-height: 1.4;
+  font-style: italic;
+  color: var(--ink-soft);
+  hyphens: manual;
+}
+
+.byline {
+  margin: 0;
+  padding-top: .65rem;
+  border-top: 1px solid var(--hair);
+  font-family: var(--sans);
+  font-size: .82rem;
+  line-height: 1.45;
+}
+.byline .name { font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+.byline .role { display: block; color: var(--ink-soft); font-style: italic; }
+
+article h3 {
+  margin: 2.2rem 0 .6rem;
+  font-family: var(--serif);
+  font-size: 1.22rem;
+  font-weight: 650;
+  line-height: 1.3;
+  hyphens: manual;
+}
+
+.dropcap::first-letter {
+  float: left;
+  font-size: 3.55em;
+  line-height: .82;
+  font-weight: 600;
+  padding: .06em .08em 0 0;
+}
+
+ul { padding-left: 1.2em; margin: 0 0 1em; }
+li { margin-bottom: .4em; }
+
+.note {
+  margin-top: 1.6rem;
+  padding-top: .8rem;
+  border-top: 1px solid var(--hair);
+  font-size: 1rem;
+  color: var(--ink-soft);
+}
+.note strong { color: var(--ink); }
+
+/* Figures, in the "graphic: source" manner */
+
+figure { margin: 1.8rem 0 2rem; }
+
+figure.wide {
+  width: min(calc(100vw - 2.5rem), 42em); /* at most a little beyond the 38em column */
+  position: relative;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+figure img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+  mix-blend-mode: multiply; /* white plot background takes the paper tone */
+}
+
+figure a { display: block; }
+figure a:focus-visible { outline-offset: 4px; }
+
+.plot { width: 100%; min-height: 300px; }
+
+figcaption {
+  margin-top: .55rem;
+  padding-top: .45rem;
+  border-top: 1px solid var(--hair);
+  font-family: var(--sans);
+  font-size: .8rem;
+  line-height: 1.45;
+  color: var(--ink);
+}
+
+.credit {
+  display: block;
+  margin-top: .2rem;
+  font-size: .68rem;
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+}
+
+/* Tables, almanac style */
+
+.table-wrap { overflow-x: auto; }
+.table-fig table { margin: 0; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-family: var(--sans);
+  font-size: .84rem;
+  font-variant-numeric: lining-nums tabular-nums;
+  border-top: 2px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  hyphens: manual;
+}
+.table-fig figcaption { border-top: 0; padding-top: 0; }
+th, td { padding: .35rem .5rem; text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { padding-left: 0; text-align: left; }
+th:last-child, td:last-child { padding-right: 0; }
+thead th { font-weight: 600; vertical-align: bottom; border-bottom: 1px solid var(--rule); white-space: normal; }
+tbody th { font-weight: 500; }
+tbody tr + tr > * { border-top: 1px solid var(--hair); }
+tfoot td, tfoot th { border-top: 1px solid var(--rule); font-weight: 500; color: var(--ink-soft); }
+
+/* Contents box */
+
+.contents {
+  margin: 0 0 1rem;
+  padding: 1.1rem 1.3rem .5rem;
+  border: 1px solid var(--rule);
+}
+.contents ol { margin: 0; padding-left: 1.4em; font-size: 1.02rem; line-height: 1.4; }
+.contents li { margin-bottom: .65em; }
+.contents li::marker { font-family: var(--sans); font-weight: 700; font-size: .85em; }
+.contents a { color: var(--ink); text-decoration-color: var(--hair); }
+.contents a:hover { text-decoration-color: var(--accent); }
+.contents .by { display: block; font-family: var(--sans); font-size: .74rem; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-soft); margin-top: .1rem; }
+
+/* "How we measured this" boxes */
+
+details.method {
+  margin: 1.5rem 0 2rem;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+  font-size: .98rem;
+  line-height: 1.55;
+}
+details.method summary {
+  cursor: pointer;
+  list-style: none;
+  padding: .6rem 0;
+  font-family: var(--sans);
+  font-size: .76rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  text-transform: uppercase;
+}
+details.method summary::-webkit-details-marker { display: none; }
+details.method summary::before { content: "+"; display: inline-block; width: 1.1em; font-weight: 400; font-size: 1.1em; }
+details.method[open] summary::before { content: "−"; }
+details.method summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details.method[open] { padding-bottom: .4rem; }
+details.method ul { padding-left: 1.1em; }
+details.method figure { margin: 1rem 0 1.2rem; }
+
+/* The outlook */
+
+.findings { padding-left: 1.4em; }
+.findings li, .guide li { margin-bottom: .7em; }
+.findings li::marker { font-family: var(--sans); font-weight: 700; }
+
+/* Contributors and colophon */
+
+.contributors {
+  margin-top: 4rem;
+  padding: 1.3rem 1.4rem .6rem;
+  border: 1px solid var(--rule);
+  outline: 1px solid var(--rule);
+  outline-offset: 3px;
+}
+.contributors h2 { margin-bottom: 1rem; }
+.contributors dl { margin: 0; font-size: 1rem; }
+.contributors dt { font-family: var(--sans); font-weight: 700; font-size: .82rem; letter-spacing: .08em; text-transform: uppercase; }
+.contributors dd { margin: .1rem 0 1rem; }
+.contributors .repo { font-size: 1rem; border-top: 1px solid var(--hair); padding-top: .7rem; }
+
+.colophon {
+  margin-top: 2.2rem;
+  padding-top: .8rem;
+  border-top: 4px double var(--rule);
+  font-family: var(--sans);
+  font-size: .78rem;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+.colophon p { margin-bottom: .7em; }
+
+@media (max-width: 520px) {
+  body { font-size: 1.06rem; }
+  .standfirst { font-size: 1.15rem; }
+  figure.wide { width: calc(100vw - 1.5rem); }
+  .contributors { padding: 1rem 1rem .4rem; }
+  table { font-size: .78rem; }
+  th, td { white-space: normal; padding: .35rem .3rem; }
+  table.compact th, table.compact td { padding-left: .15rem; padding-right: .15rem; }
+}
+
+@media print {
+  html { background: white; }
+  .plot { break-inside: avoid; }
+}
+
+/* Small print from the notebook (exact numbers, intervals, definitions), folded under each chart */
+details.numbers { margin: 0 0 1.6rem; font-family: var(--sans); font-size: .82rem; line-height: 1.55; color: var(--ink-soft); }
+figure + details.numbers { margin-top: -1.3rem; }
+details.numbers summary { cursor: pointer; list-style: none; display: inline-block; padding: .2rem 0; font-size: .74rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+details.numbers summary::-webkit-details-marker { display: none; }
+details.numbers summary::before { content: "+"; display: inline-block; width: 1em; font-weight: 400; }
+details.numbers[open] summary::before { content: "−"; }
+details.numbers summary:hover, details.numbers[open] summary { color: var(--ink); }
+details.numbers summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+details.numbers p { margin: .3em 0 .5em; }
+details.numbers ul { padding-left: 1.1em; margin: .3em 0; }
+details.numbers strong { color: var(--ink); }
+
+/* Pull quotes: a '> ...' line in the notebook */
+article blockquote { margin: 2.4rem 0; padding: 1.1rem 0 1.2rem; border-top: 3px double var(--ink); border-bottom: 1px solid var(--ink); text-align: center; }
+article blockquote p { margin: 0; font-family: var(--serif); font-style: italic; font-size: clamp(1.45rem, 1.1rem + 1.2vw, 1.85rem); line-height: 1.25; letter-spacing: -.005em; color: var(--ink); text-wrap: balance; }
+article blockquote p::before { content: "“"; color: var(--accent); }
+article blockquote p::after { content: "”"; color: var(--accent); }
+
+/* Key numbers: a '! −56% | what it counts' line in the notebook. Between the paragraphs on narrow screens,
+   in the right margin beside the next paragraph once there is room for it (the TOC takes the left one) */
+.keynum { display: flex; align-items: baseline; gap: .9rem; margin: 1.8rem 0; padding: .7rem 0 .8rem; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--hair); hyphens: manual; }
+.keynum .n { flex: none; font-family: var(--serif); font-weight: 600; font-size: 2.4rem; line-height: 1; letter-spacing: -.02em; font-variant-numeric: lining-nums; color: var(--accent); white-space: nowrap; }
+.keynum .what { font-family: var(--sans); font-size: .8rem; line-height: 1.4; color: var(--ink-soft); }
+@media (min-width: 1200px) {
+  .keynum { display: block; float: right; clear: right; width: 11.5rem; margin: .35rem -14rem 1rem 0; padding: .55rem 0 0; border-bottom: 0; }
+  .keynum .n { display: block; font-size: 2.7rem; margin-bottom: .35rem; }
+  .keynum .what { display: block; }
+}
+@media print { .keynum { break-inside: avoid; } }
+
+article > ol { padding-left: 1.4em; }
+article > ol li { margin-bottom: .7em; }
+article > ol li::marker { font-family: var(--sans); font-weight: 700; }
+.contributors ul { list-style: none; padding: 0; margin: 0 0 1rem; font-size: 1rem; }
+.contributors li { margin-bottom: .6rem; }
+
+/* Live table of contents in the left margin (toc.js) */
+.toc { position: fixed; left: 28px; top: 6rem; max-height: calc(100vh - 8rem); overflow-y: auto; font-family: var(--sans); font-size: 15px; line-height: 1.35; opacity: 0; visibility: hidden; transition: opacity .3s, visibility .3s; }
+.toc::before { content: "In this issue"; display: block; margin: 0 0 .9em .8em; font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.toc.on { opacity: 1; visibility: visible; }
+.toc[hidden] { display: none; }
+.toc ol { list-style: none; margin: 0; padding: 0; width: auto; }
+.toc li { width: auto; margin: .55em 0; font-size: inherit; line-height: inherit; }
+.toc a { display: block; padding-left: .7em; border-left: 2px solid transparent; color: inherit; opacity: .7; text-decoration: none; }
+.toc > ol > li > a { font-weight: 600; }
+.toc a:hover, .toc .open > a { opacity: 1; }
+.toc .here > a { opacity: 1; border-left-color: var(--accent, currentColor); }
+.toc ol ol { display: none; margin: .35em 0 .7em .7em; font-size: 14px; }
+.toc .open > ol { display: block; }
+@media (prefers-reduced-motion: reduce) { .toc { transition: none; } }
+@media print { .toc { display: none; } }
+
+/* charts drawn by matplotlib, inline: they scale with the column, and their text stays text, set in the font
+   matplotlib measured it in (Helvetica Neue; Arial has the same widths) so labels never collide */
+svg.chart { display: block; width: 100%; height: auto; overflow: visible; }
+svg.chart * { stroke-linejoin: round; stroke-linecap: butt; }
+svg.chart text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif !important; }
