@@ -5,23 +5,39 @@ import matplotlib as mpl
 import matplotlib.pyplot as plt
 import pandas as pd
 
-PAL = dict(blue="#2a78d6", orange="#eb6834", aqua="#1baf7a", yellow="#eda100", magenta="#e87ba4", violet="#4a3aa7",
-           ink="#15181d", ink2="#4a4f57", ink3="#8a8f98", rule="#d9dbd8")
+# Muted print colours, to sit on the story's newsprint as well as on white.
+PAL = dict(blue="#2c5d8f", orange="#c95a28", aqua="#2a7d66", yellow="#c9951c", magenta="#a8466f", violet="#5a3d8c",
+           ink="#1c1b18", ink2="#4b4840", ink3="#8b8579", rule="#ddd6c7")
 CLASSIC, EBIKE = PAL["blue"], PAL["orange"]
 DIVVY, RIDEHAIL = PAL["aqua"], PAL["violet"]
 MEMBER, CASUAL = PAL["blue"], PAL["yellow"]
+HEADLINES = True  # chart titles that state the finding; the story notebook turns them off, its text says it
+SCALE = 1.0  # type size; the story sets it larger, as its charts are shrunk into a narrow column
+
+
+def headline(text: str) -> str:
+    """A chart's headline title, or nothing when HEADLINES is off (panel labels are kept either way)."""
+    return text if HEADLINES else ""
+
+
+FONT = ["Libre Franklin", "Helvetica Neue", "Helvetica", "Arial", "DejaVu Sans"]  # the story's sans, if installed
 
 
 def style():
-    """Apply the shared matplotlib style."""
+    """Apply the shared matplotlib style, and draw notebook figures as SVG (sharp at any size)."""
     mpl.rcParams.update({
-        "figure.dpi": 80, "savefig.dpi": 160, "font.size": 10,
-        "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": PAL["ink3"],
-        "axes.labelcolor": PAL["ink2"], "xtick.color": PAL["ink2"], "ytick.color": PAL["ink2"],
-        "axes.grid": True, "grid.color": PAL["rule"], "grid.linewidth": 0.6,
-        "axes.titleweight": "bold", "axes.titlesize": 11, "axes.titlelocation": "left",
-        "legend.frameon": False, "figure.facecolor": "white",
+        "figure.dpi": 100, "savefig.dpi": 160, "font.size": 10 * SCALE, "font.family": "sans-serif", "font.sans-serif": FONT,
+        "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": PAL["ink2"], "axes.linewidth": .8,
+        "axes.labelcolor": PAL["ink2"], "xtick.color": PAL["ink2"], "ytick.color": PAL["ink2"], "text.color": PAL["ink"],
+        "axes.grid": True, "grid.color": PAL["rule"], "grid.linewidth": 0.6, "axes.axisbelow": True,
+        "axes.titleweight": "bold", "axes.titlesize": 11 * SCALE, "axes.titlelocation": "left", "axes.titlecolor": PAL["ink"],
+        "legend.frameon": False, "figure.facecolor": "white", "svg.fonttype": "none",  # text stays text, set by the page
     })
+    try:
+        from matplotlib_inline.backend_inline import set_matplotlib_formats
+        set_matplotlib_formats("svg")
+    except ImportError:
+        pass
 
 
 def monthly_trips(daily: pd.DataFrame):
