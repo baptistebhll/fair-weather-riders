@@ -86,7 +86,7 @@ def trips_chart():
     ax.grid(axis="y", visible=False)
     _zero(ax, "x")
     ax.set(xlabel="trips vs the same storm without rain, first 4 hours (mean per storm)",
-           title="Trips lost and gained per storm")
+           title=plots.headline("Trips lost and gained per storm"))
     return fig
 
 
@@ -124,7 +124,7 @@ def group_chart(split: str, title: str):
         ax.set(title=NAMES[m], xlabel="% vs a dry day, 30-120 min after the onset")
         ax.set_ylim(-0.6, len(groups) - 0.3)
     axs[0].set_yticks(y, groups)
-    fig.suptitle(title, x=0.01, ha="left", fontweight="bold", fontsize=11)
+    fig.suptitle(plots.headline(title), x=0.01, ha="left", fontweight="bold", fontsize=11)
     return fig
 
 
@@ -147,7 +147,7 @@ def profile_chart():
     _zero(ax, "x")
     ax.grid(axis="y", visible=False)
     ax.set_xlim(R.lo.min() - 3, R.hi.max() + 6)
-    ax.set(xlabel="% vs a dry day, 30-120 min after the onset", title="Rain makes ride-hail trips shorter, slower and dearer per mile")
+    ax.set(xlabel="% vs a dry day, 30-120 min after the onset", title=plots.headline("Rain makes ride-hail trips shorter, slower and dearer per mile"))
     return fig
 
 
@@ -180,7 +180,7 @@ def end_curves():
     """Divvy and ride-hail around the end of the rain, against a dry day (no storm's own level: it is raining before)."""
     C = read("end_curves")
     n = int(read("end_windows").onsets.max())
-    ax = rq1_rain.plot_curves(C, title=f"When the rain stops ({n} rain ends with at least 4 dry hours after)")
+    ax = rq1_rain.plot_curves(C, title=plots.headline(f"When the rain stops ({n} rain ends with at least 4 dry hours after)"))
     ax.set_xlabel("minutes from the end of the rain (15-min bin centres)")
     ax.set_xlim(-120, 240)
     ax.legend(loc="lower right")
@@ -256,5 +256,5 @@ def tips_chart():
     W = read("tips_windows").query("window == @rq1_rain.MAIN[0]").set_index("mode").reindex(list(TIP_LABELS))
     fig, ax = plt.subplots(figsize=(7, 3.4), layout="constrained")
     _dots(ax, W, TIP_LABELS, plots.RIDEHAIL, "% vs a dry day, 30-120 min after the onset")
-    ax.set_title("Tips and fares of comparable trips in the rain")
+    ax.set_title(plots.headline("Tips and fares of comparable trips in the rain"))
     return fig

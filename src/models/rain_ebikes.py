@@ -112,7 +112,7 @@ def persistence_chart(result, sizes, groups, colors, title):
         for y, value in zip(positions + offset, rows.estimate):
             ax.text(.6, y, f"{value:+.1f}%", va="center")
     ax.axvline(0, color=plots.PAL["ink2"], lw=.8)
-    ax.set(yticks=positions, yticklabels=["Rain begins", "Rain continues", "First dry hour"], xlabel="Change versus matched dry hours (%)", title=title)
+    ax.set(yticks=positions, yticklabels=["Rain begins", "Rain continues", "First dry hour"], xlabel="Change versus matched dry hours (%)", title=plots.headline(title))
     ax.set_xlim(right=7)
     ax.invert_yaxis()
     ax.grid(axis="y", visible=False)
@@ -191,7 +191,7 @@ def shortfall_chart(rows, labels, colors, title):
     intervals = [rows.high - rows.estimate, rows.estimate - rows.low]
     bars      = ax.barh(labels, missing, color=colors, height=.5, xerr=intervals, error_kw={"capsize": 4, "elinewidth": 1})
     ax.bar_label(bars, labels=[f"{x:.1f}%" for x in missing], label_type="center", bbox=dict(facecolor="white", edgecolor="none", pad=1))
-    ax.set(xlim=(0, max(-rows.low)*1.1), xlabel="Fewer departures than in comparable dry hours (%)", title=title)
+    ax.set(xlim=(0, max(-rows.low)*1.1), xlabel="Fewer departures than in comparable dry hours (%)", title=plots.headline(title))
     ax.invert_yaxis()
     ax.grid(axis="y", visible=False)
     ax.set_axisbelow(True)

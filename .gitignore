@@ -11,3 +11,5 @@ __pycache__/
 !/data/README.md
 .DS_Store
 .idea/
+.vscode/
+.claude/
