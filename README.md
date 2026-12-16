@@ -53,6 +53,6 @@ Team KungFuPandas:
 - **Eliott Cuvillier**: Divvy build pipeline; the combined story notebook; the story's opening and closing, and editing.
 
 ## Reproduce
-Python 3.12: `pip install -r pip_requirements.txt`, then `bash src/scripts/run_all.sh` to download and build the data (details in `data/README.md`). `all_rq_together.ipynb` runs every analysis in the data story, chapter by chapter; `results.ipynb` keeps our P2 results.
+Python 3.12: `pip install -r pip_requirements.txt`, then `bash src/scripts/run_all.sh` to download and build the data (details in `data/README.md`). `results.ipynb` is our results notebook: the data, its cleaning, and for each research question the method, estimates, checks and limits. `all_rq_together.ipynb` is only the source text of the data story, which `website/build.py` turns into the website.
 
 <sub>We used AI assistants to organise and rephrase this README, to help with data manipulation techniques, and to draft and build the data story website. We also brainstormed with them extensively, as a sounding board rather than a source of finished ideas: every idea we kept was substantially reshaped by the team through many rounds of our own feedback.</sub>

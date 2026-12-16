@@ -1,4 +1,4 @@
-"""RQ2, wind: how much a head- or tailwind changes a Divvy ride. The design is in results.ipynb, 7.2.
+"""RQ2, wind: how much a head- or tailwind changes a Divvy ride. The design is in results.ipynb, section 7.4.
 
 A first, descriptive look. Each trip's log ride time is compared with the mean of its route (directed station pair),
 and these gaps are averaged per 1 m/s bin of headwind. The placebo does the same with the wind one week later.

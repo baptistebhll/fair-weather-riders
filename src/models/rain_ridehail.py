@@ -1,4 +1,4 @@
-"""Rain and ride-hail: the figures and tables of rain_ridehail_analysis.ipynb.
+"""Rain and ride-hail: the figures and tables of results.ipynb, section 5.
 
 The estimates come from the event study in src/models/rq1_rain.py, which writes small CSV tables to
 data/processed/rq1_rain/. `ensure()` runs it once if they are missing (about 1 min).

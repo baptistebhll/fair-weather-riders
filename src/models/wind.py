@@ -1,5 +1,5 @@
 """Wind and Divvy: how windy Chicago is, how many departures a windy hour costs, who keeps riding, and how much a
-headwind slows a ride. Used by wind_analysis.ipynb.
+headwind slows a ride. Used by results.ipynb, section 7.
 
 Wind is the ERA5 10 m wind at the Loop grid point, in m/s."""
 from collections.abc import Callable, Sequence

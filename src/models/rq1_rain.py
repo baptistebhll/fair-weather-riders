@@ -1,4 +1,4 @@
-"""RQ1, rain: Divvy and ride-hail trips around rain onsets. The design is in results.ipynb, 7.1.
+"""RQ1, rain: Divvy and ride-hail trips around rain onsets. The design is in results.ipynb, section 5.
 
 An event study on the 1-minute rain onsets (src/data/rain/rain_1min.py) in 15-min bins, because the portal rounds ride-hail
 start times to the nearest 15 min. A bin is "clean" if no gauge is wet within +-3 h.

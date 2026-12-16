@@ -1,5 +1,5 @@
 # Temperature and Divvy departures, using the prepared P2 data.
-# Models, figures and conclusions for temperature_P3.ipynb.
+# Models, figures and conclusions for results.ipynb, section 8.
 # These estimates describe adjusted associations.
 # P2 source: c933c0eec5a64af98b45d940a8a834b8f2d7f317.
 

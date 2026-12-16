@@ -1,4 +1,4 @@
-"""RQ3: do cold and rain push Divvy riders from classic bikes onto e-bikes? The design is in results.ipynb, 7.3.
+"""RQ3: do cold and rain push Divvy riders from classic bikes onto e-bikes? The design was in the P2 results.ipynb, 7.3.
 
 A first, descriptive look. The e-bike share of departures in each kind of hour (temperature, rain, snow) is compared
 with a mild dry hour of the same year, per rider type, then averaged over the years.
