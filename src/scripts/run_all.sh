@@ -22,7 +22,7 @@ if [[ "${1:-all}" != "analyses" ]]; then
   for y in 2023 2024; do $PY -m src.data.ridehail.portal_tnp tnp15 n26f-ihde $y 4-10; done
 fi
 
-for rq in rq1_rain rq2_wind; do
+for rq in rain_ridehail rq2_wind; do
   echo "== $rq"
   $PY -m src.models.$rq
 done
