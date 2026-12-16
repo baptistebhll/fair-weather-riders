@@ -259,11 +259,71 @@ def build():
                     + f'  <p class="byline"><span class="name">By {esc(name)}</span> <span class="role">{esc(role)}</span></p>\n'
                     + '</header>\n\n' + '\n'.join(a['parts']) + '\n</article>')
     script_tags = ''.join(f'<script src="{s}" defer></script>\n' for s in scripts)
+    # two made-up ads, each just before a section: hail before the rain story's fares ("How much? Read on."),
+    # North Pier's windproof shell before the wind story's headwind cost
+    for i, a in enumerate(articles):
+        for story, heading, anchor, ad in ADS:
+            if a['id'] == story:
+                assert heading in body[i], f'{anchor}: heading not found in {story}'
+                body[i] = body[i].replace(heading, ad.replace('{anchor}', anchor) + heading.replace('<h3', f'<h3 id="{anchor}"'))
     page = TEMPLATE.format(editor=editor, contents=contents, articles='\n\n'.join(body), team=team,
                            colophon=colophon, scripts=script_tags)
     (HERE / 'index.html').write_text(page)
     print(f'{len(articles)} articles, {len(list(IMG.glob("*.png")))} images, {len(scripts)} interactive charts')
 
+
+HAIL = '''<aside class="ad bleed" aria-label="Advertisement (a made-up one)">
+  <p class="ad-label">Advertisement</p>
+  <div class="hail">
+    <div class="hail-copy">
+      <p class="hail-brand">hail</p>
+      <p class="hail-head">Caught in the rain?<br>Your ride is 4&nbsp;minutes away.</p>
+      <div class="hail-row"><span class="hail-cta">Get a ride</span><p class="hail-fine">Wet-weather pricing may apply. How much? Read on.</p></div>
+    </div>
+    <svg class="hail-map" viewBox="0 0 300 160" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <rect width="300" height="160" fill="#1b242d"/>
+      <path d="M0 14H300M0 42H300M0 96H300M0 122H300M0 148H300M22 0V160M48 0V160M76 0V160M104 0V160M168 0V160M194 0V160M220 0V160" stroke="#2a3540" stroke-width="2"/>
+      <path d="M0 40H300M140 0V160" stroke="#34424e" stroke-width="5"/>
+      <path d="M0 70C40 72 70 60 110 66S170 76 214 62L236 58M110 66C106 96 114 126 106 160" fill="none" stroke="#2c4a5c" stroke-width="7"/>
+      <path d="M234 0C228 40 242 70 230 100C222 125 238 145 232 160H300V0Z" fill="#26404f"/>
+      <text x="252" y="110" font-size="9" fill="#5f7f92" text-anchor="middle" font-style="italic">Lake</text>
+      <path d="M62 112V88H140V48H196" fill="none" stroke="#ff6b57" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <rect x="55" y="105" width="14" height="14" fill="#f4f1ea"/><rect x="59" y="109" width="6" height="6" fill="#1b242d"/>
+      <circle cx="196" cy="48" r="7" fill="#1b242d" stroke="#ff6b57" stroke-width="4"/>
+      <rect x="72" y="62" width="38" height="17" rx="8.5" fill="#f4f1ea"/>
+      <text x="91" y="74" font-size="9.5" font-weight="700" fill="#111" text-anchor="middle">4 min</text>
+      <text x="74" y="126" font-size="9" fill="#9aa7b2">Clark &amp; Lake</text>
+      <text x="148" y="36" font-size="9" fill="#9aa7b2">River North</text>
+    </svg>
+  </div>
+  <a class="ad-skip" href="#{anchor}">Skip advertisement</a>
+</aside>
+'''
+
+PIER = '''<aside class="ad" aria-label="Advertisement (a made-up one)">
+  <p class="ad-label">Advertisement</p>
+  <div class="pier">
+    <div class="pier-copy">
+      <p class="pier-brand">North Pier</p>
+      <p class="pier-head">Made for<br>the eleven<br>rainy months.</p>
+      <p class="pier-sub">The Lakefront shell: windproof, waterproof, packs into its own pocket.</p>
+      <span class="pier-btn">Shop the shell</span>
+    </div>
+    <svg class="pier-pic" viewBox="0 0 200 280" aria-hidden="true">
+      <rect width="200" height="280" fill="#2f4a3c"/>
+      <path d="M20 0l-14 60M60 10l-14 60M110 0l-14 60M160 20l-14 60M190 0l-14 60M40 120l-14 60M140 130l-14 60M180 200l-14 60M70 210l-14 60" stroke="#d9e0d5" stroke-opacity=".25"/>
+      <path d="M100 60c-14 0-24 6-28 14l-30 22-8 120h26l6-78v96h68v-96l6 78h26l-8-120-30-22c-4-8-14-14-28-14z" fill="#e8b33c"/>
+      <path d="M86 66c4 10 24 10 28 0" fill="none" stroke="#2f4a3c" stroke-width="3"/>
+      <path d="M100 74v150" stroke="#2f4a3c" stroke-width="2"/>
+      <path d="M78 140h12M110 140h12" stroke="#2f4a3c" stroke-width="3"/>
+    </svg>
+  </div>
+  <a class="ad-skip" href="#{anchor}">Skip advertisement</a>
+</aside>
+'''
+
+ADS = [('rain-and-ride-hail', '<h3 data-toc="Fares and tips">', 'fares-and-tips', HAIL),
+       ('wind', '<h3 data-toc="Headwind cost">', 'headwind-cost', PIER)]
 
 TEMPLATE = '''<!DOCTYPE html>
 <html lang="en" data-page="gray" data-hero="black">
@@ -274,7 +334,7 @@ TEMPLATE = '''<!DOCTYPE html>
 <meta name="description" content="A weather supplement on Divvy, Chicago's bike-share: rain, wind and temperature against 24 million trips, 2021 to 2025.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:ital,wght@0,400..700;1,400&amp;family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&amp;family=UnifrakturMaguntia&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:ital,wght@0,400..700;1,400&amp;family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&amp;family=UnifrakturMaguntia&amp;family=Bebas+Neue&amp;display=swap">
 <link rel="stylesheet" href="style.css">
 <script src="colors.js"></script>
 </head>
@@ -317,7 +377,7 @@ TEMPLATE = '''<!DOCTYPE html>
 {team}</aside>
 
 <div class="colophon">
-{colophon}  <p>Fair-weather riders is the data story of team KungFuPandas for EPFL's Applied Data Analysis course (CS-401), 2026. Built from our story notebook; set in Newsreader and Libre Franklin, nameplate in UnifrakturMaguntia. The design is inspired by the New York Times's online long-reads: the nameplate bar, the full-width opening drawing and the headline set beneath it.</p>
+{colophon}  <p>Fair-weather riders is the data story of team KungFuPandas for EPFL's Applied Data Analysis course (CS-401), 2026. Built from our story notebook; set in Newsreader and Libre Franklin, nameplate in UnifrakturMaguntia, North Pier in Bebas Neue. The design is inspired by the New York Times's online long-reads: the nameplate bar, the full-width opening drawing and the headline set beneath it. The advertisements are made up: neither hail nor North Pier is a real company.</p>
 </div>
 </footer>
 
