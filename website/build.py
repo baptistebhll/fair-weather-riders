@@ -317,7 +317,7 @@ TEMPLATE = '''<!DOCTYPE html>
 {team}</aside>
 
 <div class="colophon">
-{colophon}  <p>The Lakefront Ledger is the data story of team KungFuPandas for EPFL's Applied Data Analysis course (CS-401), 2026. Built from our story notebook; set in Newsreader and Libre Franklin, nameplate in UnifrakturMaguntia. The design is inspired by the New York Times's online long-reads: the nameplate bar, the full-width opening drawing and the headline set beneath it.</p>
+{colophon}  <p>Fair-weather riders is the data story of team KungFuPandas for EPFL's Applied Data Analysis course (CS-401), 2026. Built from our story notebook; set in Newsreader and Libre Franklin, nameplate in UnifrakturMaguntia. The design is inspired by the New York Times's online long-reads: the nameplate bar, the full-width opening drawing and the headline set beneath it.</p>
 </div>
 </footer>
 
