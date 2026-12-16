@@ -4,7 +4,7 @@
 
 A '#' cell opens an article; a '> quote' in a story cell is a pull quote: an italic line is its standfirst, '*By Name · Role*' its byline.
 A '! −56% | what it counts' line is a key number, set large in the right margin beside the paragraph after it
-(between the paragraphs on narrow screens); take it from the text, one or two per article. Cell tags:
+(under that paragraph on narrow screens); take it from the text, one or two per article. Cell tags:
 front (the editor's note), method (a 'How we measured this' box), note (small print), team and colophon
 (the footer), skip (left out). Code cells contribute their SVG, PNG and Plotly outputs; tables are left out.
 A code cell's metadata may hold alt: one text per figure."""
@@ -75,6 +75,7 @@ def render(src):
     src = re.sub(r'^(#{2,3}) (?:\d+\. )?', lambda m: '#' + m.group(1) + ' ', src, flags=re.M)
     src = re.sub(r'^! (.+?) \| (.+)$', keynum, src, flags=re.M)
     out = md.render(src)
+    out = re.sub(r'<aside class="keynum">.*?</aside>\n<p>.*?</p>', r'<div class="kn">\g<0></div>', out, flags=re.S)
 
     def label(m):
         short = SHORT.get(html.unescape(re.sub('<[^>]+>', '', m.group(2))))

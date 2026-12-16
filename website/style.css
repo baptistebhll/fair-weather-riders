@@ -193,9 +193,10 @@ strong { font-weight: 650; }
 /* Running text set justified, newspaper-fashion; hyphens: auto (on body) keeps the word gaps even */
 .editor p:not(.signature),
 article > p,
+article > .kn > p,
 article > ol > li { text-align: justify; }
 @media (max-width: 540px) { /* phone columns are too short to justify without wide gaps */
-  .editor p:not(.signature), article > p, article > ol > li { text-align: left; }
+  .editor p:not(.signature), article > p, article > .kn > p, article > ol > li { text-align: left; }
 }
 
 .signature {
@@ -449,14 +450,18 @@ article blockquote p { margin: 0; font-family: var(--serif); font-style: italic;
 article blockquote p::before { content: "“"; color: var(--accent); }
 article blockquote p::after { content: "”"; color: var(--accent); }
 
-/* Key numbers: a '! −56% | what it counts' line in the notebook. Between the paragraphs on narrow screens,
-   in the right margin beside the next paragraph once there is room for it (the TOC takes the left one) */
-.keynum { display: flex; align-items: baseline; gap: .9rem; margin: 1.8rem 0; padding: .7rem 0 .8rem; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--hair); hyphens: manual; }
-.keynum .n { flex: none; font-family: var(--serif); font-weight: 600; font-size: 2.4rem; line-height: 1; letter-spacing: -.02em; font-variant-numeric: lining-nums; color: var(--accent); white-space: nowrap; }
+/* Key numbers: a '! −56% | what it counts' line in the notebook, wrapped with the paragraph after it (.kn).
+   On narrow screens a tinted card under that paragraph; once there is room, in the right margin beside it
+   (the TOC takes the left one) */
+.kn { display: flex; flex-direction: column; }
+.kn > .keynum { order: 1; }
+.keynum { display: flex; align-items: center; gap: .8rem; margin: .1rem 0 1.5rem; padding: .75rem .9rem .8rem; border-radius: 3px; background: color-mix(in srgb, var(--accent) 7%, transparent); hyphens: manual; }
+.keynum .n { flex: none; font-family: var(--sans); font-weight: 700; font-size: 1.6rem; line-height: 1; letter-spacing: -.015em; font-variant-numeric: lining-nums tabular-nums; color: var(--accent); white-space: nowrap; }
 .keynum .what { font-family: var(--sans); font-size: .8rem; line-height: 1.4; color: var(--ink-soft); }
 @media (min-width: 1200px) {
-  .keynum { display: block; float: right; clear: right; width: 11rem; margin: .4rem -14rem 1rem 0; padding: .5rem 0 0; border-top: 3px solid var(--accent); border-bottom: 0; }
-  .keynum .n { display: block; font-family: var(--sans); font-weight: 700; font-size: 2.2rem; letter-spacing: -.015em; font-variant-numeric: lining-nums tabular-nums; margin-bottom: .3rem; }
+  .kn { display: block; }
+  .keynum { display: block; float: right; clear: right; width: 11rem; margin: .4rem -14rem 1rem 0; padding: .5rem 0 0; border-top: 3px solid var(--accent); border-radius: 0; background: none; }
+  .keynum .n { display: block; font-size: 2.2rem; margin-bottom: .3rem; }
   .keynum .what { display: block; }
 }
 @media print { .keynum { break-inside: avoid; } }
