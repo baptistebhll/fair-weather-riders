@@ -272,7 +272,7 @@ def build():
     print(f'{len(articles)} articles, {len(list(IMG.glob("*.png")))} images, {len(scripts)} interactive charts')
 
 
-HAIL = '''<aside class="ad bleed" aria-label="Advertisement (a made-up one)">
+HAIL = '''<aside class="ad" aria-label="Advertisement (a made-up one)">
   <p class="ad-label">Advertisement</p>
   <div class="hail">
     <div class="hail-copy">

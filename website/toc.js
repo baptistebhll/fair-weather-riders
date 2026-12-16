@@ -50,9 +50,7 @@
     const line = innerHeight * 0.3;
     let cur = null;
     for (const it of items) if (it.h.getBoundingClientRect().top < line) cur = it;
-    const t = toc.getBoundingClientRect(), ad = document.querySelector('.ad.bleed')?.getBoundingClientRect();
-    toc.classList.toggle('on', first.getBoundingClientRect().top < innerHeight * 0.6
-      && !(ad && ad.bottom > t.top && ad.top < t.bottom));   // full-width ad passing under it: step aside
+    toc.classList.toggle('on', first.getBoundingClientRect().top < innerHeight * 0.6);
     for (const it of items) it.li.classList.remove('here', 'open');
     if (!cur) return;
     cur.li.classList.add('here');
