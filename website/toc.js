@@ -19,7 +19,8 @@
     if (!h.id) h.id = slug(label(h)) || 'section';
     const li = document.createElement('li');
     const a = document.createElement('a');
-    a.href = '#' + h.id;
+    // a chapter links to its article, whose id is the clean one (the heading's ends in -h)
+    a.href = '#' + (h.tagName === 'H2' && h.closest('article')?.id || h.id);
     a.textContent = label(h);
     li.append(a);
     if (h.tagName === 'H2') {
