@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Rebuild every dataset and result used by results.ipynb, in order. Run from the repository root:
 #     bash src/scripts/run_all.sh            # everything (most of the time is the ride-hail counts)
-#     bash src/scripts/run_all.sh analyses   # only the three research-question modules, data in place
+#     bash src/scripts/run_all.sh analyses   # only the rain/ride-hail and headwind tables, data in place
 # Downloads skip files that already exist.
 set -euo pipefail
 PY=${PYTHON:-python}
@@ -22,7 +22,7 @@ if [[ "${1:-all}" != "analyses" ]]; then
   for y in 2023 2024; do $PY -m src.data.ridehail.portal_tnp tnp15 n26f-ihde $y 4-10; done
 fi
 
-for rq in rq1_rain rq2_wind rq3_ebike; do
+for rq in rq1_rain rq2_wind; do
   echo "== $rq"
   $PY -m src.models.$rq
 done

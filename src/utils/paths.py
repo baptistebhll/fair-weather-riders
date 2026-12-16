@@ -1,5 +1,5 @@
 """Paths used across the project. Everything lives under one data folder, `<repo>/data` by default or $FWR_DATA:
-raw/ (downloads: divvy, weather, portal) and processed/ (divvy, tables, rq1_rain, rq2_wind, rq3_ebike)."""
+raw/ (downloads: divvy, weather, portal) and processed/ (divvy, tables, rq1_rain, rq2_wind)."""
 from __future__ import annotations
 
 import os
@@ -25,7 +25,6 @@ WINDOW = ("2021-01-01", "2025-06-01")  # one station-ID system: start included, 
 RQ = {
     1: PROCESSED / "rq1_rain",
     2: PROCESSED / "rq2_wind",
-    3: PROCESSED / "rq3_ebike",
 }
 
 
