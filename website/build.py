@@ -1,6 +1,6 @@
 """Build the newspaper page (index.html, img/) from the story notebook.
 
-    python website/build.py [all_rq_together.ipynb]      # also needs nbformat and markdown-it-py
+    python website/build.py [story.ipynb]      # also needs nbformat and markdown-it-py
 
 A '#' cell opens an article; a '> quote' in a story cell is a pull quote: an italic line is its standfirst, '*By Name · Role*' its byline.
 A '! −56% | what it counts' line is a key number, set large in the right margin beside the paragraph after it
@@ -23,7 +23,7 @@ import pandas as pd
 from markdown_it import MarkdownIt
 
 HERE = Path(__file__).parent
-NB = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE.parent / 'all_rq_together.ipynb'
+NB = Path(sys.argv[1]) if len(sys.argv) > 1 else HERE / 'story.ipynb'
 IMG = HERE / 'img'
 BASEMAP = json.loads((HERE / 'chicago_basemap.json').read_text())
 WIDE = {True: ' class="wide"', False: ''}
