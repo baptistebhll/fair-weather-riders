@@ -1,5 +1,5 @@
 """Paths used across the project. Everything lives under one data folder, `<repo>/data` by default or $FWR_DATA:
-raw/ (downloads: divvy, weather, portal) and processed/ (divvy, tables, rq1_rain, rq2_wind, rq3_ebike)."""
+raw/ (downloads: divvy, weather, portal) and processed/ (divvy, tables, rain_ridehail, wind, temperature)."""
 from __future__ import annotations
 
 import os
@@ -22,16 +22,12 @@ TRIPS = DIVVY / "trips"               # one parquet file per month: 2021-01.parq
 TABLES = PROCESSED / "tables"          # shared analysis tables (weather panels, slim trip tables)
 WINDOW = ("2021-01-01", "2025-06-01")  # one station-ID system: start included, end excluded (both on the 1st)
 
-RQ = {
-    1: PROCESSED / "rq1_rain",
-    2: PROCESSED / "rq2_wind",
-    3: PROCESSED / "rq3_ebike",
-}
+RAIN_RIDEHAIL = PROCESSED / "rain_ridehail"  # RQ1: rain onsets and event-study tables
+WIND = PROCESSED / "wind"                     # RQ3: hourly caches and the headwind table
 
 
-def out(rq: int) -> Path:
-    """Output folder of a research question, created on first use."""
-    p = RQ[rq]
+def out(p: Path) -> Path:
+    """An output folder, created on first use."""
     p.mkdir(parents=True, exist_ok=True)
     return p
 

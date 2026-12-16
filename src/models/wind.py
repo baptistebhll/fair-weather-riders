@@ -1,7 +1,8 @@
 """Wind and Divvy: how windy Chicago is, how many departures a windy hour costs, who keeps riding, and how much a
-headwind slows a ride. Used by wind_analysis.ipynb.
+headwind slows a ride. Used by results.ipynb, section 7.
 
-Wind is the ERA5 10 m wind at the Loop grid point, in m/s."""
+Wind is the ERA5 10 m wind at the Loop grid point, in m/s. The headwind table is built on first use, or with
+    python -m src.models.wind      (outputs in data/processed/wind/)"""
 from collections.abc import Callable, Sequence
 
 import numpy as np
@@ -11,11 +12,9 @@ import plotly.graph_objects as go
 import plotly.express as px
 from matplotlib.figure import Figure
 from numpy.typing import ArrayLike
-from plotly.subplots import make_subplots
 
 from src.data.panels.trip_tables import SLIM
 from src.data.weather.weather_loop import load
-from src.models import rq2_wind
 from src.models.rain_ebikes import hourly_departures, weather_panel
 from src.utils import paths, plots
 
@@ -28,7 +27,7 @@ SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 MIN_CALM = 3                                       # calm hours needed before a windy hour is compared with them
 
 
-# Shared look of the interactive charts
+# Shared look of the interactive chart (the station map)
 def styled(fig: go.Figure, title: str, height: int = 380) -> go.Figure:
     fig.update_layout(template="plotly_white", height=height, title=dict(text=f"<b>{title}</b>", x=.01, y=.97),
                       font=dict(family="Helvetica, Arial, sans-serif", size=12, color=plots.PAL["ink2"]),
@@ -90,25 +89,27 @@ def utc_jumps(w: pd.DataFrame) -> pd.Series:
     return jump.groupby(utc.dt.hour.rename("UTC hour")).mean().rename("mean change (m/s)")
 
 
-# Where the wind comes from in each season (share of riding hours per sector, split by speed)
-def wind_rose(w: pd.DataFrame) -> go.Figure:
+# Where the wind comes from in each season (share of riding hours per sector, stacked by speed)
+def wind_rose(w: pd.DataFrame) -> Figure:
     day = w[w.clock.between(6, 23)]
     speed = pd.cut(day.wind_speed_10m, EDGES, labels=BANDS, right=False)
     colors = [plots.PAL["rule"], plots.PAL["aqua"], plots.PAL["blue"], plots.PAL["violet"]]
-    fig = make_subplots(1, 4, specs=[[{"type": "polar"}] * 4], subplot_titles=SEASONS, horizontal_spacing=.06)
-    for i, name in enumerate(SEASONS):
+    fig, axs = plt.subplots(1, 4, figsize=(10, 3.4), subplot_kw={"projection": "polar"}, layout="constrained")
+    angles = np.deg2rad(np.arange(0, 360, 45))
+    for ax, name in zip(axs, SEASONS):
         sub = day.season == name
         share = 100 * pd.crosstab(day.sector[sub], speed[sub], normalize="all").reindex(SECTORS).fillna(0)
+        bottom = np.zeros(len(SECTORS))
         for band, color in zip(BANDS, colors):
-            fig.add_trace(go.Barpolar(r=share[band], theta=SECTORS, name=f"{band} m/s", marker_color=color,
-                                      legendgroup=band, showlegend=i == 0,
-                                      hovertemplate=f"{name}, wind from %{{theta}}, {band} m/s: %{{r:.1f}}% of hours"
-                                                    "<extra></extra>"), 1, i + 1)
-    fig.update_polars(angularaxis=dict(direction="clockwise", rotation=90, tickfont_size=10),
-                      radialaxis=dict(range=[0, 24], tickvals=[10, 20], ticksuffix="%", tickfont_size=9))
-    fig.update_annotations(yshift=12, font_size=13)
-    styled(fig, "Where the wind blows from, riding hours 06-23", height=400)
-    return fig.update_layout(legend=dict(y=-.12, yanchor="top"), margin_b=70)
+            ax.bar(angles, share[band], width=np.pi / 4 * .92, bottom=bottom, color=color, label=f"{band} m/s")
+            bottom += share[band].to_numpy()
+        ax.set(theta_zero_location="N", theta_direction=-1, xticks=angles, xticklabels=SECTORS, ylim=(0, 24),
+               yticks=[10, 20], yticklabels=["10%", "20%"], rlabel_position=157.5, title=name)
+        ax.spines["polar"].set_color(plots.PAL["rule"])
+        ax.tick_params(pad=0)
+    fig.legend(*axs[0].get_legend_handles_labels(), loc="outside lower left", ncol=4)
+    fig.suptitle(plots.headline("Where the wind blows from, riding hours 06-23"), x=.01, ha="left", fontweight="bold")
+    return fig
 
 
 # -------- 2: Departures in windy hours --------
@@ -116,7 +117,7 @@ def wind_rose(w: pd.DataFrame) -> go.Figure:
 
 # Hourly departures (docks with both bike types, shared with the rain chapter) with the weather of that hour, cached
 def hourly_panel() -> pd.DataFrame:
-    cache = paths.out(2) / "hourly_departures.parquet"
+    cache = paths.out(paths.WIND) / "hourly_departures.parquet"
     if cache.exists():
         counts = pd.read_parquet(cache)
     else:
@@ -182,24 +183,27 @@ def band_effects(windy: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(tables, ignore_index=True)
 
 
-# Two groups side by side per wind band, with 95% whiskers; hover shows the interval and the number of hours
+# Two groups side by side per wind band, with 95% whiskers and the estimate under each
 def band_chart(effects: pd.DataFrame, measures: Sequence[str], labels: Sequence[str], colors: Sequence[str],
-               title: str, ylabel: str = "change vs matched calm hours (%)") -> go.Figure:
-    fig = go.Figure()
-    for measure, label, color in zip(measures, labels, colors):
-        r = effects[effects.measure == measure]
-        fig.add_trace(go.Bar(x=r.band, y=r.estimate, name=label, marker_color=color,
-                             error_y=dict(type="data", symmetric=False, array=r.high - r.estimate,
-                                          arrayminus=r.estimate - r.low, color=plots.PAL["ink"], thickness=1.2),
-                             text=r.estimate.map("{:+.1f}%".format), textposition="inside",
-                             insidetextanchor="start", textfont_color="white",
-                             customdata=np.c_[r.low, r.high, r.hours],
-                             hovertemplate=f"{label}, %{{x}} m/s: %{{y:+.1f}}%<br>95% interval %{{customdata[0]:+.1f}} "
-                                           "to %{customdata[1]:+.1f}<br>%{customdata[2]} matched hours<extra></extra>"))
-    fig.add_hline(y=0, line_color=plots.PAL["ink2"], line_width=1)
-    fig.update_layout(barmode="group", uniformtext=dict(minsize=9, mode="hide"),
-                      xaxis_title="wind speed during the hour (m/s)", yaxis_title=ylabel)
-    return styled(fig, title)
+               title: str, ylabel: str = "change vs matched calm hours (%)") -> Figure:
+    fig, ax = plt.subplots(figsize=(8, 3.8), layout="constrained")
+    bands = BANDS[1:]
+    x = np.arange(len(bands))
+    for measure, label, color, offset in zip(measures, labels, colors, [-.19, .19]):
+        r = effects[effects.measure == measure].set_index("band").loc[bands]
+        ax.bar(x + offset, r.estimate, width=.36, color=color, label=label,
+               yerr=[r.estimate - r.low, r.high - r.estimate],
+               error_kw={"ecolor": plots.PAL["ink"], "capsize": 3, "elinewidth": 1})
+        for xi, est, low in zip(x + offset, r.estimate, r.low):
+            ax.annotate(f"{est:+.1f}%", (xi, min(low, 0)), xytext=(0, -4), textcoords="offset points",
+                        ha="center", va="top", color=plots.PAL["ink2"])
+    ax.axhline(0, color=plots.PAL["ink2"], lw=.8)
+    ax.set(xticks=x, xticklabels=bands, xlabel="wind speed during the hour (m/s)", ylabel=ylabel,
+           title=plots.headline(title))
+    ax.set_ylim(bottom=ax.get_ylim()[0] - 3)  # room for the lowest label
+    ax.grid(axis="x", visible=False)
+    ax.legend(loc="lower left", ncol=2)
+    return fig
 
 
 # -------- 3: Where the wind bites --------
@@ -229,7 +233,7 @@ def shore_km(lat: ArrayLike, lng: ArrayLike) -> np.ndarray:
 
 # Departures per docking station and hour, cached
 def station_departures() -> pd.DataFrame:
-    cache = paths.out(2) / "station_hours.parquet"
+    cache = paths.out(paths.WIND) / "station_hours.parquet"
     if cache.exists():
         return pd.read_parquet(cache)
     parts = []
@@ -316,22 +320,94 @@ def station_map(s: pd.DataFrame) -> go.Figure:
 # -------- 4: The headwind on the ride --------
 
 
-# Ride-time change by 1 m/s bin of wind along the trip (the P2 table, rebuilt if missing)
+YEARS = range(2021, 2026)                                                  # 2025: April and May only
+GROUPS = [("classic", "member"), ("classic", "casual"), ("ebike", "member"), ("ebike", "casual")]
+MIN_TRIPS = 20_000                                                         # skip thinner year x group cells
+SPECS = {"main": "head", "placebo": "head_p"}
+
+
+# The trips compared: same route, different wind. Each trip's log ride time is compared with the mean of its route
+# (directed station pair), and these gaps are averaged per 1 m/s bin of headwind. The placebo uses the wind one week later.
+
+def sample(year: int) -> pd.DataFrame:
+    """Station-to-station trips of one year that make a fair route comparison: classic bikes or e-bikes between two
+    different docking stations 1-10 km apart, April-October, 06-22 h, without a long detour."""
+    t = pd.read_parquet(SLIM, filters=[("year", "=", year)])
+    keep = ((t.bike != "scooter") & ~t.s_rack & ~t.e_rack & t.month.between(4, 10)
+            & t.started_at.dt.hour.between(6, 22) & t.skey.notna() & t.ekey.notna() & (t.skey != t.ekey)
+            & t.km.between(1, 10) & t.dur_s.between(60, 7200) & (t.dur_s / 60 < 4 * t.km + 20))
+    return t[keep]
+
+
+def with_wind(t: pd.DataFrame, w: pd.DataFrame) -> pd.DataFrame:
+    """Trips with the headwind of their start hour (head), of the same hour one week later (head_p, the placebo), and
+    the gap between their log ride time and the mean of their route (dev).
+    w: hourly weather with columns hr, ws (wind speed) and wd (direction it blows from)."""
+    d = t.assign(hr=t.started_at.dt.floor("h")).merge(w, on="hr")
+    d = d.merge(w.assign(hr=w.hr - pd.Timedelta(days=7)), on="hr", suffixes=("", "_p"))
+    d["head"] = d.ws * np.cos(np.radians(d.bear - d.wd))
+    d["head_p"] = d.ws_p * np.cos(np.radians(d.bear - d.wd_p))
+    d["ld"] = np.log(d.dur_s.astype(float))
+    d["dev"] = d.ld - d.groupby(["skey", "ekey"], observed=True).ld.transform("mean")
+    return d[["dev", "head", "head_p"]]
+
+
+def by_bin(d: pd.DataFrame, wind: str) -> pd.DataFrame:
+    """Sum and count of dev per 1 m/s bin of the column `wind`; bins past +-9 m/s are grouped."""
+    bins = d[wind].round().clip(-9, 9).astype(int).rename("bin")
+    return d.groupby(bins).dev.agg(total="sum", n="size").reset_index()
+
+
+def pool(bins: pd.DataFrame) -> pd.DataFrame:
+    """Years together: the mean gap of every bin against the no-wind bin, in % of ride time (pct)."""
+    keys = ["bike", "rider", "spec"]
+    t = bins.groupby(keys + ["bin"], as_index=False)[["total", "n"]].sum()
+    t["mean"] = t.total / t.n
+    t = t.merge(t[t.bin == 0][keys + ["mean"]].rename(columns={"mean": "no_wind"}), on=keys)
+    t["pct"] = 100 * (t["mean"] - t.no_wind)
+    return t[keys + ["bin", "pct", "n"]]
+
+
+def summary_table(table: pd.DataFrame) -> pd.DataFrame:
+    """Ride-time change against no wind (%) at 5 m/s of tailwind and headwind, and the placebo, by bike and rider."""
+    index = ["bike", "rider"]
+    main = table[table.spec == "main"].pivot(index=index, columns="bin", values="pct")[[-5, 5]]
+    main.columns = ["5 m/s tailwind", "5 m/s headwind"]
+    placebo = table[table.spec == "placebo"].pivot(index=index, columns="bin", values="pct")[5].rename("placebo headwind")
+    return main.join(placebo).round(2)
+
+
+def build_headwind():
+    """Average the trips year by year and write the headwind table (python -m src.models.wind)."""
+    w = load()[["time_local", "wind_speed_10m", "wind_direction_10m"]].set_axis(["hr", "ws", "wd"], axis=1)
+    rows = []
+    for y in YEARS:
+        s = sample(y)
+        for bike, rider in GROUPS:
+            d = with_wind(s[(s.bike == bike) & (s.rider == rider)], w)
+            if len(d) >= MIN_TRIPS:
+                rows += [by_bin(d, wind).assign(bike=bike, rider=rider, spec=spec) for spec, wind in SPECS.items()]
+    table = pool(pd.concat(rows))
+    table.to_csv(paths.out(paths.WIND) / "slowdown_pooled.csv", index=False)
+    print(summary_table(table).to_string())
+
+
+# Ride-time change by 1 m/s bin of wind along the trip (built on first use)
 def headwind_table() -> pd.DataFrame:
-    f = paths.RQ[2] / "slowdown_pooled.csv"
+    f = paths.WIND / "slowdown_pooled.csv"
     if not f.exists():
-        rq2_wind.main()
+        build_headwind()
     return pd.read_csv(f)
 
 
 # Median ride time and how often riders face a headwind, in one riding season
 def exposure(year: int = 2024) -> pd.DataFrame:
     w = load()[["time_local", "wind_speed_10m", "wind_direction_10m"]].set_axis(["hr", "ws", "wd"], axis=1)
-    s = rq2_wind.sample(year)
+    s = sample(year)
     rows = []
-    for bike, rider in rq2_wind.GROUPS:
+    for bike, rider in GROUPS:
         g = s[(s.bike == bike) & (s.rider == rider)]
-        head = rq2_wind.with_wind(g, w)["head"]
+        head = with_wind(g, w)["head"]
         rows.append(dict(bike=bike, rider=rider, trips=len(g), median_min=g.dur_s.median() / 60,
                          headwind_3=100 * head.ge(3).mean(), headwind_5=100 * head.ge(5).mean()))
     return pd.DataFrame(rows).set_index(["bike", "rider"])
@@ -339,7 +415,7 @@ def exposure(year: int = 2024) -> pd.DataFrame:
 
 # Seconds gained or lost on a median ride at 5 m/s of tailwind and headwind
 def seconds_at_5(table: pd.DataFrame, exp: pd.DataFrame) -> pd.DataFrame:
-    pct = rq2_wind.summary_table(table)
+    pct = summary_table(table)
     out = pct.join(exp.median_min)
     out["tailwind (s)"] = out["5 m/s tailwind"] / 100 * out.median_min * 60
     out["headwind (s)"] = out["5 m/s headwind"] / 100 * out.median_min * 60
@@ -347,24 +423,29 @@ def seconds_at_5(table: pd.DataFrame, exp: pd.DataFrame) -> pd.DataFrame:
 
 
 # Ride time by wind along the trip, with next week's wind as a placebo
-def headwind_chart(table: pd.DataFrame) -> go.Figure:
-    fig = go.Figure()
-    lines = [("classic", "member", plots.CLASSIC, "classic, member", "solid"),
-             ("classic", "casual", plots.PAL["aqua"], "classic, casual", "solid"),
-             ("ebike", "member", plots.EBIKE, "e-bike, member", "solid"),
-             ("classic", "member", plots.PAL["ink3"], "placebo: next week's wind", "dash")]
-    for bike, rider, color, label, dash in lines:
-        spec = "placebo" if dash == "dash" else "main"
+def headwind_chart(table: pd.DataFrame) -> Figure:
+    fig, ax = plt.subplots(figsize=(8, 4), layout="constrained")
+    lines = [("classic", "member", plots.CLASSIC, "classic, member", "main"),
+             ("classic", "casual", plots.PAL["aqua"], "classic, casual", "main"),
+             ("ebike", "member", plots.EBIKE, "e-bike, member", "main"),
+             ("classic", "member", plots.PAL["ink3"], "placebo: next week's wind", "placebo")]
+    for bike, rider, color, label, spec in lines:
         b = table[(table.spec == spec) & (table.bike == bike) & (table.rider == rider) & table.bin.abs().le(8)]
         b = b.sort_values("bin")
-        fig.add_trace(go.Scatter(x=b.bin, y=b.pct, name=label, mode="lines+markers" if spec == "main" else "lines",
-                                 line=dict(color=color, width=2 if spec == "main" else 1.4, dash=dash),
-                                 marker_size=6, customdata=b.n,
-                                 hovertemplate=f"{label}<br>%{{x}} m/s: %{{y:+.2f}}% ride time"
-                                               "<br>%{customdata:,} trips<extra></extra>"))
-    fig.add_hline(y=0, line_color=plots.PAL["ink2"], line_width=1)
-    fig.add_vline(x=0, line_color=plots.PAL["ink2"], line_width=1)
-    for x, text in [(-4, "← tailwind"), (4, "headwind →")]:
-        fig.add_annotation(x=x, y=-2.4, text=text, showarrow=False, font_color=plots.PAL["ink3"])
-    fig.update_layout(xaxis=dict(title="wind along the trip (m/s)", dtick=2), yaxis_title="change in ride time (%)")
-    return styled(fig, "A headwind costs more than a tailwind gives back", height=420)
+        if spec == "main":
+            ax.plot(b.bin, b.pct, color=color, lw=2, marker="o", ms=4, label=label)
+        else:
+            ax.plot(b.bin, b.pct, color=color, lw=1.4, ls="--", label=label)
+    ax.axhline(0, color=plots.PAL["ink2"], lw=.8)
+    ax.axvline(0, color=plots.PAL["ink2"], lw=.8)
+    for x, text, ha in [(-.3, "tailwind", "right"), (.3, "headwind", "left")]:
+        ax.annotate(text, (x, 0), xycoords=("data", "axes fraction"), xytext=(0, 6), textcoords="offset points",
+                    ha=ha, color=plots.PAL["ink3"])
+    ax.set(xticks=range(-8, 9, 2), xlabel="wind along the trip (m/s)", ylabel="change in ride time (%)",
+           title=plots.headline("A headwind costs more than a tailwind gives back"))
+    ax.legend(loc="upper left")
+    return fig
+
+
+if __name__ == "__main__":
+    build_headwind()

@@ -25,7 +25,7 @@ URL = ("https://mesonet.agron.iastate.edu/cgi-bin/request/asos1min.py?station={s
 
 
 def _out() -> Path:
-    return paths.out(1)
+    return paths.out(paths.RAIN_RIDEHAIL)
 
 
 def minutes_path() -> Path:

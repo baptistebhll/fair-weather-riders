@@ -11,6 +11,10 @@
   --sans: "Libre Franklin", "Franklin Gothic Book", "Helvetica Neue", Arial, sans-serif;
   --measure: 38em;
 }
+/* The colours are picked on <html>: data-page for the article's paper, data-hero for the landing (without them: cream, night).
+   ?page=white&hero=black in the address overrides them, to compare; ?colors shows a switcher (colors.js). */
+:root[data-page="white"] { --paper: #ffffff; --ink: #121212; --rule: #121212; --ink-soft: #555555; --hair: #e2e2e2; }   /* as the NYT */
+:root[data-page="gray"] { --paper: #f5f5f4; --ink: #121212; --rule: #121212; --ink-soft: #555555; --hair: #dcdcda; }
 
 * { box-sizing: border-box; }
 
@@ -51,8 +55,19 @@ strong { font-weight: 650; }
 /* Masthead */
 
 /* The landing, after the NYT's big openers: the nameplate bar, the art full-bleed, then the headline on the plain page.
-   It fills the screen exactly: hero.js sets --vw (the width without a scrollbar) and --fit (shrinks the type on short screens). */
+   It fills the screen exactly: hero.js sets --vw (the width without a scrollbar) and --fit (shrinks the type on short screens).
+   It has its own colours, so the front page reads as one block apart from the paper; hero.js draws with the same ones. */
 .hero {
+  --paper: #14202e;   /* Chicago at night */
+  --ink: #ece6d6;
+  --ink-soft: #a9a597;
+  --hair: #33414f;
+  --cold: #6fa3e2;
+  --mild: #a7adb3;
+  --warm: #f0794a;
+  --mark: #f2b544;
+  background: var(--paper);
+  color: var(--ink);
   display: flex;
   flex-direction: column;
   width: var(--vw, 100vw);
@@ -61,6 +76,16 @@ strong { font-weight: 650; }
   margin: 0 0 3rem calc(50% - var(--vw, 100vw) / 2);
   overflow: hidden;
 }
+:root[data-hero="black"] .hero {
+  --paper: #121212;
+  --ink: #efe9db;
+  --ink-soft: #a39e90;
+  --hair: #34332f;
+  --cold: #7aa7e0;
+  --mild: #a8a294;
+  --warm: #ef7b4c;
+}
+.hero ::selection { background: var(--ink); color: var(--paper); }
 .flag {
   flex: none;
   margin: 0;
@@ -76,11 +101,11 @@ strong { font-weight: 650; }
   display: grid;
   grid-template-columns: minmax(0, 1fr) 19rem;
   gap: .5rem 3rem;
-  align-items: start;
+  align-items: end;
   box-sizing: border-box;
   width: min(72rem, 100% - 2.5rem);
   margin: 0 auto;
-  padding: 1.4rem 0 1.2rem;
+  padding: 1.4rem 0 calc(2.25rem + env(safe-area-inset-bottom)); /* the same gap under the text on every screen */
   font-size: calc(1rem * var(--fit, 1));
 }
 .headline {
@@ -96,8 +121,8 @@ strong { font-weight: 650; }
 .credits strong { color: var(--ink); font-weight: 600; }
 .legend { grid-column: 2; grid-row: 1; margin: .3em 0 0; font-family: var(--sans); font-size: .74em; line-height: 1.5; color: var(--ink-soft); }
 .legend strong { color: var(--ink); }
-.legend .cold { color: #24589a; font-weight: 600; }
-.legend .warm { color: #be4222; font-weight: 600; }
+.legend .cold { color: var(--cold); font-weight: 600; }
+.legend .warm { color: var(--warm); font-weight: 600; }
 /* The hour under the pointer, in a fixed grid: date and hour on the first line, then one slot per reading,
    so a value changing width moves nothing else */
 .masthead > div { grid-row: 1 / span 2; }
@@ -106,7 +131,7 @@ strong { font-weight: 650; }
   grid-template-columns: minmax(0, 1.3fr) minmax(0, .8fr) minmax(0, 1.2fr) minmax(0, 1fr);
   grid-template-rows: 1.5em 1.5em;
   column-gap: 1ch;
-  grid-column: 2; grid-row: 2; align-self: start;
+  grid-column: 2; grid-row: 2;
   margin: .55em 0 0;
   padding-top: .45em;
   border-top: 1px solid var(--hair);
@@ -124,7 +149,7 @@ strong { font-weight: 650; }
 .r-wet { justify-self: end; }
 .r-wet.dry { color: var(--ink-soft); }
 @media (max-width: 760px) {
-  .masthead { grid-template-columns: minmax(0, 1fr); gap: .7em; padding: 1em 0 .8em; width: calc(100% - 2rem); }
+  .masthead { grid-template-columns: minmax(0, 1fr); gap: .7em; padding-top: 1em; padding-bottom: calc(1.5rem + env(safe-area-inset-bottom)); width: calc(100% - 2rem); }
   .masthead > div, .legend, .readout { grid-column: 1; grid-row: auto; }
   .readout { margin-top: 0; }
 }
@@ -168,9 +193,10 @@ strong { font-weight: 650; }
 /* Running text set justified, newspaper-fashion; hyphens: auto (on body) keeps the word gaps even */
 .editor p:not(.signature),
 article > p,
+article > .kn > p,
 article > ol > li { text-align: justify; }
 @media (max-width: 540px) { /* phone columns are too short to justify without wide gaps */
-  .editor p:not(.signature), article > p, article > ol > li { text-align: left; }
+  .editor p:not(.signature), article > p, article > .kn > p, article > ol > li { text-align: left; }
 }
 
 .signature {
@@ -424,14 +450,18 @@ article blockquote p { margin: 0; font-family: var(--serif); font-style: italic;
 article blockquote p::before { content: "“"; color: var(--accent); }
 article blockquote p::after { content: "”"; color: var(--accent); }
 
-/* Key numbers: a '! −56% | what it counts' line in the notebook. Between the paragraphs on narrow screens,
-   in the right margin beside the next paragraph once there is room for it (the TOC takes the left one) */
-.keynum { display: flex; align-items: baseline; gap: .9rem; margin: 1.8rem 0; padding: .7rem 0 .8rem; border-top: 2px solid var(--ink); border-bottom: 1px solid var(--hair); hyphens: manual; }
-.keynum .n { flex: none; font-family: var(--serif); font-weight: 600; font-size: 2.4rem; line-height: 1; letter-spacing: -.02em; font-variant-numeric: lining-nums; color: var(--accent); white-space: nowrap; }
+/* Key numbers: a '! −56% | what it counts' line in the notebook, wrapped with the paragraph after it (.kn).
+   On narrow screens a tinted card under that paragraph; once there is room, in the right margin beside it
+   (the TOC takes the left one) */
+.kn { display: flex; flex-direction: column; }
+.kn > .keynum { order: 1; }
+.keynum { display: flex; align-items: center; gap: .8rem; margin: .1rem 0 1.5rem; padding: .75rem .9rem .8rem; border-radius: 3px; background: color-mix(in srgb, var(--accent) 7%, transparent); hyphens: manual; }
+.keynum .n { flex: none; font-family: var(--sans); font-weight: 700; font-size: 1.6rem; line-height: 1; letter-spacing: -.015em; font-variant-numeric: lining-nums tabular-nums; color: var(--accent); white-space: nowrap; }
 .keynum .what { font-family: var(--sans); font-size: .8rem; line-height: 1.4; color: var(--ink-soft); }
 @media (min-width: 1200px) {
-  .keynum { display: block; float: right; clear: right; width: 11.5rem; margin: .35rem -14rem 1rem 0; padding: .55rem 0 0; border-bottom: 0; }
-  .keynum .n { display: block; font-size: 2.7rem; margin-bottom: .35rem; }
+  .kn { display: block; }
+  .keynum { display: block; float: right; clear: right; width: 11rem; margin: .4rem -14rem 1rem 0; padding: .5rem 0 0; border-top: 3px solid var(--accent); border-radius: 0; background: none; }
+  .keynum .n { display: block; font-size: 2.2rem; margin-bottom: .3rem; }
   .keynum .what { display: block; }
 }
 @media print { .keynum { break-inside: avoid; } }
@@ -463,3 +493,8 @@ article > ol li::marker { font-family: var(--sans); font-weight: 700; }
 svg.chart { display: block; width: 100%; height: auto; overflow: visible; }
 svg.chart * { stroke-linejoin: round; stroke-linecap: butt; }
 svg.chart text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif !important; }
+
+/* The colour switcher (colors.js, only with ?colors in the address) */
+.swatches { position: fixed; right: 12px; bottom: 12px; z-index: 9; padding: .5rem .7rem; background: var(--paper); border: 1px solid var(--ink); font: 12px/1.7 var(--sans); color: var(--ink); }
+.swatches a { margin-left: .5em; color: inherit; }
+.swatches a[aria-current] { font-weight: 700; text-decoration: none; }

@@ -1,6 +1,6 @@
 # Prepare the temperature tables from the P2 Divvy and ERA5 data.
 # Reuse existing tables when available; leave the shared P2 caches intact.
-# First-time setup instructions are in temperature_P3.ipynb.
+# First-time setup: build the P2 data with src/scripts/run_all.sh (see data/README.md).
 
 import json
 
@@ -97,7 +97,7 @@ def prepare_data():
     if missing:
         raise FileNotFoundError(
             f'Missing {len(missing)} P2 monthly tables. First prepare the P2 Divvy '
-            'and weather data using the commands in temperature_P3.ipynb. '
+            'and weather data with src/scripts/run_all.sh (see data/README.md). '
             f'Example missing file: {missing[0]}')
     build_temperature_tables()
 
