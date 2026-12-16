@@ -44,7 +44,4 @@ python -m src.data.panels.trip_tables      # trips with station distance and bea
 - The same counts split by trip distance (under 1, 1-2, 2-5, over 5 miles), with tips: `links dist15`, save the CSVs in
   `raw/portal/tnp15_dist_csv/`, then `import dist15`. Without them, the notebook skips the distance and tip sections.
 
-The rain and ride-hail story runs as `python -m src.models.rain_ridehail`, then section 5 of `results.ipynb`.
-
-RQ2 and RQ3 only need the tables above. Each question runs as `python -m src.models.rq<n>_<topic>` and writes small CSV
-files to `processed/rq<n>_<topic>/`.
+RQ1 runs as `python -m src.models.rain_ridehail` and writes small CSV files to `processed/rain_ridehail/`. RQ2 to RQ4 only need the tables above; their modules cache what they compute in `processed/wind/` and `processed/temperature/` on first use.

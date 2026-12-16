@@ -2,7 +2,7 @@
 
 An event study on the 1-minute rain onsets (src/data/rain/rain_1min.py) in 15-min bins, because the portal rounds ride-hail
 start times to the nearest 15 min. A bin is "clean" if no gauge is wet within +-3 h. `main()` writes small CSV tables to
-data/processed/rq1_rain/ (~10 s once the onsets exist); the figure and table functions below read them, and `ensure()`
+data/processed/rain_ridehail/ (~10 s once the onsets exist); the figure and table functions below read them, and `ensure()`
 runs `main()` once if they are missing.
 
 On top of the % curves, the tables give:
@@ -27,7 +27,7 @@ from src.data.rain import rain_1min
 from src.data.ridehail import portal_tnp
 from src.utils import paths, plots
 
-OUT = paths.RQ[1]
+OUT = paths.RAIN_RIDEHAIL
 
 YEARS = rain_1min.YEARS
 MODES = storms.MODES
@@ -289,7 +289,7 @@ def plot_curves(curves: pd.DataFrame, ax=None, title="Trips around rain onsets")
 # --------------------------------------------------------------------------------------------------- main
 def main():
     """Run the event study and write its tables."""
-    o = paths.out(1)
+    o = paths.out(OUT)
     if not rain_1min.onsets_path().exists():
         rain_1min.build()
     wet = rain_1min.load_minutes(["wet"]).wet

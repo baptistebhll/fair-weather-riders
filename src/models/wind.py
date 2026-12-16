@@ -2,7 +2,7 @@
 headwind slows a ride. Used by results.ipynb, section 7.
 
 Wind is the ERA5 10 m wind at the Loop grid point, in m/s. The headwind table is built on first use, or with
-    python -m src.models.wind      (outputs in data/processed/rq2_wind/)"""
+    python -m src.models.wind      (outputs in data/processed/wind/)"""
 from collections.abc import Callable, Sequence
 
 import numpy as np
@@ -117,7 +117,7 @@ def wind_rose(w: pd.DataFrame) -> Figure:
 
 # Hourly departures (docks with both bike types, shared with the rain chapter) with the weather of that hour, cached
 def hourly_panel() -> pd.DataFrame:
-    cache = paths.out(2) / "hourly_departures.parquet"
+    cache = paths.out(paths.WIND) / "hourly_departures.parquet"
     if cache.exists():
         counts = pd.read_parquet(cache)
     else:
@@ -233,7 +233,7 @@ def shore_km(lat: ArrayLike, lng: ArrayLike) -> np.ndarray:
 
 # Departures per docking station and hour, cached
 def station_departures() -> pd.DataFrame:
-    cache = paths.out(2) / "station_hours.parquet"
+    cache = paths.out(paths.WIND) / "station_hours.parquet"
     if cache.exists():
         return pd.read_parquet(cache)
     parts = []
@@ -388,13 +388,13 @@ def build_headwind():
             if len(d) >= MIN_TRIPS:
                 rows += [by_bin(d, wind).assign(bike=bike, rider=rider, spec=spec) for spec, wind in SPECS.items()]
     table = pool(pd.concat(rows))
-    table.to_csv(paths.out(2) / "slowdown_pooled.csv", index=False)
+    table.to_csv(paths.out(paths.WIND) / "slowdown_pooled.csv", index=False)
     print(summary_table(table).to_string())
 
 
 # Ride-time change by 1 m/s bin of wind along the trip (built on first use)
 def headwind_table() -> pd.DataFrame:
-    f = paths.RQ[2] / "slowdown_pooled.csv"
+    f = paths.WIND / "slowdown_pooled.csv"
     if not f.exists():
         build_headwind()
     return pd.read_csv(f)

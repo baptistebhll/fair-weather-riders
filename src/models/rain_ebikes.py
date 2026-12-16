@@ -20,7 +20,7 @@ COLORS = [plots.CLASSIC, plots.EBIKE]
 
 # Plot the P2 Divvy departure curve around rain onset, including its uncertainty band
 def divvy_departure_curve(): 
-    curve = pd.read_csv(paths.RQ[1] / "curves.csv").query("mode == 'divvy'").sort_values("min")
+    curve = pd.read_csv(paths.RAIN_RIDEHAIL / "curves.csv").query("mode == 'divvy'").sort_values("min")
     fig, ax = plt.subplots(figsize=(7, 3.4), layout="constrained")
     ax.fill_between(curve["min"], curve.lo, curve.hi, color=plots.DIVVY, alpha=.18, label="95% interval")
     ax.plot(curve["min"], curve.pct, color=plots.DIVVY)
