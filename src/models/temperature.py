@@ -382,8 +382,7 @@ BIKES = {'classic': (BLUE, 'o', 'Classic'), 'ebike': (PURPLE, 's', 'Electric')}
 # Use the same fonts and colours across the six figures.
 def style():
     plots.style()
-    k = plots.SCALE if plots.SCALE == 1 else plots.SCALE * 1.4  # these figures are about twice as wide as the others
-    plt.rcParams.update({'font.size': 11 * k, 'axes.titlesize': 12 * k, 'axes.labelsize': 11 * k, 'legend.fontsize': 9 * k, 'axes.titleweight': 'normal',
+    plt.rcParams.update({'font.size': 11, 'axes.titlesize': 12, 'axes.labelsize': 11, 'legend.fontsize': 9, 'axes.titleweight': 'normal',
                          'axes.grid': False, 'axes.facecolor': 'white', 'savefig.facecolor': 'white'})
 
 def read(name):

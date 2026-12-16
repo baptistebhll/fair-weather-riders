@@ -12,7 +12,8 @@ CLASSIC, EBIKE = PAL["blue"], PAL["orange"]
 DIVVY, RIDEHAIL = PAL["aqua"], PAL["violet"]
 MEMBER, CASUAL = PAL["blue"], PAL["yellow"]
 HEADLINES = True  # chart titles that state the finding; the story notebook turns them off, its text says it
-SCALE = 1.0  # type size; the story sets it larger, as its charts are shrunk into a narrow column
+PAGE = False  # the story: every chart shows its type at the same size once the page fits it to its width
+PAGE_WIDTH, TEXT, SMALL, TITLE = 756, 13, 12, 14  # that width and the type sizes, in the page's pixels
 
 
 def headline(text: str) -> str:
@@ -26,18 +27,40 @@ FONT = ["Libre Franklin", "Helvetica Neue", "Helvetica", "Arial", "DejaVu Sans"]
 def style():
     """Apply the shared matplotlib style, and draw notebook figures as SVG (sharp at any size)."""
     mpl.rcParams.update({
-        "figure.dpi": 100, "savefig.dpi": 160, "font.size": 10 * SCALE, "font.family": "sans-serif", "font.sans-serif": FONT,
+        "figure.dpi": 100, "savefig.dpi": 160, "font.size": 10, "font.family": "sans-serif", "font.sans-serif": FONT,
         "axes.spines.top": False, "axes.spines.right": False, "axes.edgecolor": PAL["ink2"], "axes.linewidth": .8,
         "axes.labelcolor": PAL["ink2"], "xtick.color": PAL["ink2"], "ytick.color": PAL["ink2"], "text.color": PAL["ink"],
         "axes.grid": True, "grid.color": PAL["rule"], "grid.linewidth": 0.6, "axes.axisbelow": True,
-        "axes.titleweight": "bold", "axes.titlesize": 11 * SCALE, "axes.titlelocation": "left", "axes.titlecolor": PAL["ink"],
+        "axes.titleweight": "bold", "axes.titlesize": 11, "axes.titlelocation": "left", "axes.titlecolor": PAL["ink"],
         "legend.frameon": False, "figure.facecolor": "white", "svg.fonttype": "none",  # text stays text, set by the page
     })
     try:
         from matplotlib_inline.backend_inline import set_matplotlib_formats
         set_matplotlib_formats("svg")
     except ImportError:
-        pass
+        return
+    if PAGE:  # size each figure's type for the page just before the notebook draws it
+        svg = get_ipython().display_formatter.formatters["image/svg+xml"]
+        draw = svg.lookup_by_type(mpl.figure.Figure)
+        svg.for_type(mpl.figure.Figure, lambda fig: draw(for_page(fig)))
+
+
+def for_page(fig):
+    """Set the figure's type so that, drawn PAGE_WIDTH pixels wide, all of it shows at the page's sizes:
+    titles at TITLE in bold, smaller notes at SMALL, the rest (ticks, labels, legends) at TEXT."""
+    titles = {t for ax in fig.axes for t in (ax.title, ax._left_title, ax._right_title)} | {fig._suptitle}
+    base = mpl.rcParams["font.size"]
+    texts = [t for t in fig.findobj(mpl.text.Text) if t.get_text().strip() and t.get_visible()]
+    size = {t: TITLE if t in titles else SMALL if t.get_fontsize() < .88 * base else TEXT for t in texts}
+    for t in fig.findobj(mpl.legend.Legend):
+        size.update((x, TEXT) for x in t.get_texts())
+    for _ in range(2):  # the page fits the drawing's tight box, which moves a little with the type
+        pt = fig.get_tightbbox().width * 72 / PAGE_WIDTH  # points in one page pixel
+        for t, px in size.items():
+            t.set_fontsize(px * pt)
+            if px == TITLE:
+                t.set_fontweight("bold")
+    return fig
 
 
 def monthly_trips(daily: pd.DataFrame):

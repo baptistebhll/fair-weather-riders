@@ -11,7 +11,6 @@ import plotly.graph_objects as go
 import plotly.express as px
 from matplotlib.figure import Figure
 from numpy.typing import ArrayLike
-from plotly.subplots import make_subplots
 
 from src.data.panels.trip_tables import SLIM
 from src.data.weather.weather_loop import load
@@ -28,7 +27,7 @@ SECTORS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"]
 MIN_CALM = 3                                       # calm hours needed before a windy hour is compared with them
 
 
-# Shared look of the interactive charts
+# Shared look of the interactive chart (the station map)
 def styled(fig: go.Figure, title: str, height: int = 380) -> go.Figure:
     fig.update_layout(template="plotly_white", height=height, title=dict(text=f"<b>{title}</b>", x=.01, y=.97),
                       font=dict(family="Helvetica, Arial, sans-serif", size=12, color=plots.PAL["ink2"]),
@@ -90,25 +89,27 @@ def utc_jumps(w: pd.DataFrame) -> pd.Series:
     return jump.groupby(utc.dt.hour.rename("UTC hour")).mean().rename("mean change (m/s)")
 
 
-# Where the wind comes from in each season (share of riding hours per sector, split by speed)
-def wind_rose(w: pd.DataFrame) -> go.Figure:
+# Where the wind comes from in each season (share of riding hours per sector, stacked by speed)
+def wind_rose(w: pd.DataFrame) -> Figure:
     day = w[w.clock.between(6, 23)]
     speed = pd.cut(day.wind_speed_10m, EDGES, labels=BANDS, right=False)
     colors = [plots.PAL["rule"], plots.PAL["aqua"], plots.PAL["blue"], plots.PAL["violet"]]
-    fig = make_subplots(1, 4, specs=[[{"type": "polar"}] * 4], subplot_titles=SEASONS, horizontal_spacing=.06)
-    for i, name in enumerate(SEASONS):
+    fig, axs = plt.subplots(1, 4, figsize=(10, 3.4), subplot_kw={"projection": "polar"}, layout="constrained")
+    angles = np.deg2rad(np.arange(0, 360, 45))
+    for ax, name in zip(axs, SEASONS):
         sub = day.season == name
         share = 100 * pd.crosstab(day.sector[sub], speed[sub], normalize="all").reindex(SECTORS).fillna(0)
+        bottom = np.zeros(len(SECTORS))
         for band, color in zip(BANDS, colors):
-            fig.add_trace(go.Barpolar(r=share[band], theta=SECTORS, name=f"{band} m/s", marker_color=color,
-                                      legendgroup=band, showlegend=i == 0,
-                                      hovertemplate=f"{name}, wind from %{{theta}}, {band} m/s: %{{r:.1f}}% of hours"
-                                                    "<extra></extra>"), 1, i + 1)
-    fig.update_polars(angularaxis=dict(direction="clockwise", rotation=90, tickfont_size=10),
-                      radialaxis=dict(range=[0, 24], tickvals=[10, 20], ticksuffix="%", tickfont_size=9))
-    fig.update_annotations(yshift=12, font_size=13)
-    styled(fig, "Where the wind blows from, riding hours 06-23", height=400)
-    return fig.update_layout(legend=dict(y=-.12, yanchor="top"), margin_b=70)
+            ax.bar(angles, share[band], width=np.pi / 4 * .92, bottom=bottom, color=color, label=f"{band} m/s")
+            bottom += share[band].to_numpy()
+        ax.set(theta_zero_location="N", theta_direction=-1, xticks=angles, xticklabels=SECTORS, ylim=(0, 24),
+               yticks=[10, 20], yticklabels=["10%", "20%"], rlabel_position=157.5, title=name)
+        ax.spines["polar"].set_color(plots.PAL["rule"])
+        ax.tick_params(pad=0)
+    fig.legend(*axs[0].get_legend_handles_labels(), loc="outside lower left", ncol=4)
+    fig.suptitle(plots.headline("Where the wind blows from, riding hours 06-23"), x=.01, ha="left", fontweight="bold")
+    return fig
 
 
 # -------- 2: Departures in windy hours --------
@@ -182,24 +183,27 @@ def band_effects(windy: pd.DataFrame) -> pd.DataFrame:
     return pd.concat(tables, ignore_index=True)
 
 
-# Two groups side by side per wind band, with 95% whiskers; hover shows the interval and the number of hours
+# Two groups side by side per wind band, with 95% whiskers and the estimate under each
 def band_chart(effects: pd.DataFrame, measures: Sequence[str], labels: Sequence[str], colors: Sequence[str],
-               title: str, ylabel: str = "change vs matched calm hours (%)") -> go.Figure:
-    fig = go.Figure()
-    for measure, label, color in zip(measures, labels, colors):
-        r = effects[effects.measure == measure]
-        fig.add_trace(go.Bar(x=r.band, y=r.estimate, name=label, marker_color=color,
-                             error_y=dict(type="data", symmetric=False, array=r.high - r.estimate,
-                                          arrayminus=r.estimate - r.low, color=plots.PAL["ink"], thickness=1.2),
-                             text=r.estimate.map("{:+.1f}%".format), textposition="inside",
-                             insidetextanchor="start", textfont_color="white",
-                             customdata=np.c_[r.low, r.high, r.hours],
-                             hovertemplate=f"{label}, %{{x}} m/s: %{{y:+.1f}}%<br>95% interval %{{customdata[0]:+.1f}} "
-                                           "to %{customdata[1]:+.1f}<br>%{customdata[2]} matched hours<extra></extra>"))
-    fig.add_hline(y=0, line_color=plots.PAL["ink2"], line_width=1)
-    fig.update_layout(barmode="group", uniformtext=dict(minsize=9, mode="hide"),
-                      xaxis_title="wind speed during the hour (m/s)", yaxis_title=ylabel)
-    return styled(fig, title)
+               title: str, ylabel: str = "change vs matched calm hours (%)") -> Figure:
+    fig, ax = plt.subplots(figsize=(8, 3.8), layout="constrained")
+    bands = BANDS[1:]
+    x = np.arange(len(bands))
+    for measure, label, color, offset in zip(measures, labels, colors, [-.19, .19]):
+        r = effects[effects.measure == measure].set_index("band").loc[bands]
+        ax.bar(x + offset, r.estimate, width=.36, color=color, label=label,
+               yerr=[r.estimate - r.low, r.high - r.estimate],
+               error_kw={"ecolor": plots.PAL["ink"], "capsize": 3, "elinewidth": 1})
+        for xi, est, low in zip(x + offset, r.estimate, r.low):
+            ax.annotate(f"{est:+.1f}%", (xi, min(low, 0)), xytext=(0, -4), textcoords="offset points",
+                        ha="center", va="top", color=plots.PAL["ink2"])
+    ax.axhline(0, color=plots.PAL["ink2"], lw=.8)
+    ax.set(xticks=x, xticklabels=bands, xlabel="wind speed during the hour (m/s)", ylabel=ylabel,
+           title=plots.headline(title))
+    ax.set_ylim(bottom=ax.get_ylim()[0] - 3)  # room for the lowest label
+    ax.grid(axis="x", visible=False)
+    ax.legend(loc="lower left", ncol=2)
+    return fig
 
 
 # -------- 3: Where the wind bites --------
@@ -347,24 +351,25 @@ def seconds_at_5(table: pd.DataFrame, exp: pd.DataFrame) -> pd.DataFrame:
 
 
 # Ride time by wind along the trip, with next week's wind as a placebo
-def headwind_chart(table: pd.DataFrame) -> go.Figure:
-    fig = go.Figure()
-    lines = [("classic", "member", plots.CLASSIC, "classic, member", "solid"),
-             ("classic", "casual", plots.PAL["aqua"], "classic, casual", "solid"),
-             ("ebike", "member", plots.EBIKE, "e-bike, member", "solid"),
-             ("classic", "member", plots.PAL["ink3"], "placebo: next week's wind", "dash")]
-    for bike, rider, color, label, dash in lines:
-        spec = "placebo" if dash == "dash" else "main"
+def headwind_chart(table: pd.DataFrame) -> Figure:
+    fig, ax = plt.subplots(figsize=(8, 4), layout="constrained")
+    lines = [("classic", "member", plots.CLASSIC, "classic, member", "main"),
+             ("classic", "casual", plots.PAL["aqua"], "classic, casual", "main"),
+             ("ebike", "member", plots.EBIKE, "e-bike, member", "main"),
+             ("classic", "member", plots.PAL["ink3"], "placebo: next week's wind", "placebo")]
+    for bike, rider, color, label, spec in lines:
         b = table[(table.spec == spec) & (table.bike == bike) & (table.rider == rider) & table.bin.abs().le(8)]
         b = b.sort_values("bin")
-        fig.add_trace(go.Scatter(x=b.bin, y=b.pct, name=label, mode="lines+markers" if spec == "main" else "lines",
-                                 line=dict(color=color, width=2 if spec == "main" else 1.4, dash=dash),
-                                 marker_size=6, customdata=b.n,
-                                 hovertemplate=f"{label}<br>%{{x}} m/s: %{{y:+.2f}}% ride time"
-                                               "<br>%{customdata:,} trips<extra></extra>"))
-    fig.add_hline(y=0, line_color=plots.PAL["ink2"], line_width=1)
-    fig.add_vline(x=0, line_color=plots.PAL["ink2"], line_width=1)
-    for x, text in [(-4, "← tailwind"), (4, "headwind →")]:
-        fig.add_annotation(x=x, y=-2.4, text=text, showarrow=False, font_color=plots.PAL["ink3"])
-    fig.update_layout(xaxis=dict(title="wind along the trip (m/s)", dtick=2), yaxis_title="change in ride time (%)")
-    return styled(fig, "A headwind costs more than a tailwind gives back", height=420)
+        if spec == "main":
+            ax.plot(b.bin, b.pct, color=color, lw=2, marker="o", ms=4, label=label)
+        else:
+            ax.plot(b.bin, b.pct, color=color, lw=1.4, ls="--", label=label)
+    ax.axhline(0, color=plots.PAL["ink2"], lw=.8)
+    ax.axvline(0, color=plots.PAL["ink2"], lw=.8)
+    for x, text, ha in [(-.3, "tailwind", "right"), (.3, "headwind", "left")]:
+        ax.annotate(text, (x, 0), xycoords=("data", "axes fraction"), xytext=(0, 6), textcoords="offset points",
+                    ha=ha, color=plots.PAL["ink3"])
+    ax.set(xticks=range(-8, 9, 2), xlabel="wind along the trip (m/s)", ylabel="change in ride time (%)",
+           title=plots.headline("A headwind costs more than a tailwind gives back"))
+    ax.legend(loc="upper left")
+    return fig

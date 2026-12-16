@@ -22,8 +22,10 @@
   var ctx = canvas.getContext('2d'), mctx = mark.getContext('2d');
   var masthead = hero.querySelector('.masthead'), readout = hero.querySelector('.readout');
   var W = 0, A = 0, raf, padX, step, amp, y0, started = false;
-  var PAPER = '#f4f0e6', INK = '#1c1b18';
-  var LINE = [[-6, [36, 88, 150]], [11, [52, 49, 43]], [25, [190, 66, 34]]];        // blue, ink, brick
+  var css = getComputedStyle(hero), C = function (v) { return css.getPropertyValue('--' + v).trim(); };
+  function rgb(hex) { return [1, 3, 5].map(function (k) { return parseInt(hex.slice(k, k + 2), 16); }); }
+  var PAPER = C('paper'), INK = C('ink'), SOFT = C('ink-soft'), MARK = C('mark');   // the landing's colours, from style.css
+  var LINE = [[-6, rgb(C('cold'))], [11, rgb(C('mild'))], [25, rgb(C('warm'))]];
   var MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
   function colour(t) {
@@ -78,7 +80,7 @@
     var d = new Date(2024, 0, 1 + 7 * k);
     if (d.getDate() <= 7 && (step * 4.3 >= 15 || d.getMonth() % 3 === 0)) {  // each month's first week; quarters when tight
       ctx.font = '500 10px "Libre Franklin", "Helvetica Neue", Arial, sans-serif';
-      ctx.fillStyle = '#8b8579'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = SOFT; ctx.textBaseline = 'middle';
       ctx.fillText(W < 600 ? MONTHS[d.getMonth()][0] : MONTHS[d.getMonth()], W < 600 ? 8 : 12, base - 2);
     }
   }
@@ -121,7 +123,7 @@
     if (j < 0 || j >= P) return;
     var i = k * P + j;
     mctx.clearRect(0, 0, W, A);
-    mctx.strokeStyle = '#8a2f1d'; mctx.lineWidth = 1.5;
+    mctx.strokeStyle = MARK; mctx.lineWidth = 1.5;
     mctx.beginPath(); mctx.arc(px(j), py(k, j), 5, 0, 2 * Math.PI); mctx.stroke();
     show(i);
   }

@@ -155,7 +155,7 @@ def figures(cell, art, author, counter, scripts):
             fid = f'{art}-{counter[0]:02d}'
             svg = data['image/svg+xml']
             svg = ''.join(svg) if isinstance(svg, list) else svg
-            out.append(f'<figure{WIDE[svg_width(svg) >= 750]}>\n  {inline_svg(svg, fid, alt)}\n  {credit}\n</figure>')
+            out.append(f'<figure class="wide">\n  {inline_svg(svg, fid, alt)}\n  {credit}\n</figure>')  # all as wide: their type matches (plots.PAGE)
         elif 'image/png' in data:
             counter[0] += 1
             fid = f'{art}-{counter[0]:02d}'
@@ -168,11 +168,6 @@ def figures(cell, art, author, counter, scripts):
     return out
 
 
-def svg_width(svg):
-    """A matplotlib SVG's width in CSS pixels."""
-    return float(re.search(r'width="([\d.]+)pt"', svg).group(1)) * 4 / 3
-
-
 def inline_svg(svg, fid, alt):
     """A matplotlib SVG ready to sit in the page: no white backgrounds, ids made unique to this figure, sized by
     the column, its text left as text so the page's fonts set it."""
@@ -180,6 +175,9 @@ def inline_svg(svg, fid, alt):
     svg = re.sub(r'<style type="text/css">.*?</style>', '', svg, flags=re.S)       # its * rule would reach the page
     # the figure's and the axes' white backgrounds let the paper through (their patches come first in each group)
     svg = re.sub(r'(<g id="patch_\d+">\s*<path d="[^"]*"\s*style=")fill: #ffffff', r'\1fill: none', svg)
+    # the chart's ink, soft ink and rules take the page's colours (src/utils/plots.py PAL)
+    for hex_, var in [('#1c1b18', 'ink'), ('#4b4840', 'ink-soft'), ('#ddd6c7', 'hair')]:
+        svg = svg.replace(hex_, f'var(--{var})')
     svg = re.sub(r'\bid="([^"]+)"', rf'id="{fid}-\1"', svg)
     svg = re.sub(r'url\(#([^)]+)\)', rf'url(#{fid}-\1)', svg)
     svg = re.sub(r'href="#([^"]+)"', rf'href="#{fid}-\1"', svg)
@@ -267,7 +265,7 @@ def build():
 
 
 TEMPLATE = '''<!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-page="gray" data-hero="black">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -277,6 +275,7 @@ TEMPLATE = '''<!DOCTYPE html>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Libre+Franklin:ital,wght@0,400..700;1,400&amp;family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..600&amp;family=UnifrakturMaguntia&amp;display=swap">
 <link rel="stylesheet" href="style.css">
+<script src="colors.js"></script>
 </head>
 <body>
 <a class="skip" href="#contents">Skip to the contents</a>
@@ -288,7 +287,7 @@ TEMPLATE = '''<!DOCTYPE html>
     <div>
       <h1 class="headline">Fair-weather riders</h1>
       <p class="tagline">How rain, wind and cold change the way Chicago rides Divvy</p>
-      <p class="credits">By <strong>Baptiste Bouilhol</strong>, <strong>Eliott Cuvillier</strong>, <strong>Anatole Debierre</strong>, <strong>Eloi des Robert</strong> and <strong>Grégoire Fischer</strong> · Chicago, December 2026</p>
+      <p class="credits">By <strong>Baptiste Bouilhol</strong>, <strong>Eliott Cuvillier</strong>, <strong>Anatole Debierre</strong>, <strong>Eloi des Robert</strong> and <strong>Grégoire Fischer</strong> · Lausanne, December 2026</p>
     </div>
     <p class="legend"><strong>Every week of 2024 on Divvy.</strong> Each line traces a week of rides, hour by hour, Monday to Sunday: commuting peaks on weekdays, long afternoons at weekends. Its colour runs from <span class="cold">cold</span> to <span class="warm">warm</span>; a dot marks an hour of real rain or snow. </p>
     <p class="readout" aria-live="polite"><span class="r-date">Hover over the drawing to read an hour.</span><span class="r-time"></span><span class="r-rides"></span><span class="r-temp"></span><span class="r-wind"></span><span class="r-wet"></span></p>
