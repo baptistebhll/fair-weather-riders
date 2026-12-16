@@ -118,9 +118,17 @@
   }
   show(null);
 
+  // The line nearest the pointer among those visible in that column: later weeks hide whatever lies below their line.
   function read(x, y) {
-    var j = Math.round((x - padX) / (W - 2 * padX) * (P - 1)), k = Math.max(0, Math.min(WEEKS - 1, Math.ceil((y - y0) / step)));
+    var j = Math.round((x - padX) / (W - 2 * padX) * (P - 1));
     if (j < 0 || j >= P) return;
+    var k = 0, best = Infinity, cover = Infinity;
+    for (var m = WEEKS - 1; m >= 0; m--) {
+      var ym = py(m, j);
+      if (ym > cover) continue;
+      cover = ym;
+      if (Math.abs(ym - y) < best) { best = Math.abs(ym - y); k = m; }
+    }
     var i = k * P + j;
     mctx.clearRect(0, 0, W, A);
     mctx.strokeStyle = MARK; mctx.lineWidth = 1.5;
