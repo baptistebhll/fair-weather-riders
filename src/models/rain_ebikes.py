@@ -159,7 +159,7 @@ def season_clock_contrast(network, question, minimum=5, seed=401):
         from itertools import combinations
         pairs = list(combinations(range(len(groups)), 2))
     else:
-        pairs = [(0, 1)] if question == "membership" else []
+        pairs = [(0, 1)] if question == "membership" else [(0, 2)]  # seasons: winter minus summer
 
     def contrast(t):
         classic, electric, classic_dry, electric_dry = np.moveaxis(t, -1, 0)
