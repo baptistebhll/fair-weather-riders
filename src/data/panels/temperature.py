@@ -144,9 +144,6 @@ def daily_panel():
     sums = w.groupby('date').agg(rain=('rain', 'sum'), snow=('snowfall', 'sum'), dst_day=('dst_day', 'any'))
     day = day.join(sums)
 
-    # Calculate the previous week before removing DST days, so the seven days stay consecutive.
-    day['recent_mean'] = day.temp.shift(1).rolling(7, min_periods=7).mean()
-    day['delta'] = day.temp - day.recent_mean
     d = counts.join(day).reset_index()
     d = d[~d.dst_day].copy()
     d['tbin'] = tbins(d.temp)

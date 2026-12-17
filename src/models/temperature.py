@@ -189,7 +189,7 @@ def ebikes(d):
     return save(pd.DataFrame(shares), 'adjusted_02_share')
 
 
-# -------- 3: Season and recent weather --------
+# -------- 3: Season --------
 def context(d):
     q = d[(d.year <= 2024) & d.season.isin(['spring', 'autumn'])].copy()
     q['autumn'] = (q.season == 'autumn').astype(int)
@@ -204,19 +204,8 @@ def context(d):
                 value, _ = marginal(model, design, q, {'temp': b + 2.5, 'autumn': flag})
                 rows.append(dict(rider=rider, season=season, tbin=int(b), temp=b + 2.5,
                                  days=int(support.loc[b, season]), **value))
-    save(pd.DataFrame(rows), 'adjusted_03_seasons')
     # Year-month effects remove seasonal levels; both curves share the 17.5 C anchor.
-    q = d.dropna(subset=['delta']).copy()
-    q['change'] = np.select([q.delta < -2, q.delta > 2], ['cooler', 'warmer'], default='similar')
-    reference = q[q.tbin == 10].copy()
-    rows = []
-    for rider in ['member', 'casual']:
-        model, design = fit(q, q[rider], f'{TEMP} + C(change) + {NUISANCE}', name=f'recent_{rider}')
-        for change in ['cooler', 'similar', 'warmer']:
-            value, _ = marginal(model, design, reference, {'temp': 12.5, 'change': change})
-            rows.append(dict(rider=rider, change=change, temp=12.5,
-                             days=int((reference.change == change).sum()), **value))
-    return save(pd.DataFrame(rows), 'adjusted_03_recent')
+    return save(pd.DataFrame(rows), 'adjusted_03_seasons')
 
 
 # Adjust counts for calendar and other weather, keeping  the temperature signal.
@@ -469,44 +458,26 @@ def figure2():
 
     return finish(fig, '02_electric_share_and_volumes', 'Docking-station departures between 06:00 and 23:59, modelled by day; temperature is the daytime mean. Shading: week-clustered 95% CI.\nCalendar effects account for broad fleet changes, but station-level availability is unobserved. A higher share does not prove a freely chosen switch.')
 
-# 3: Spring versus autumn, then the previous week (seasons=False: the previous-week panel alone)
-def figure3(seasons=True):
+# 3: Spring versus autumn
+def figure3():
     style()
-    recent = read('adjusted_03_recent')
-    if not seasons:
-        fig, ax = plt.subplots(figsize=(12.5, 5.6))  # as wide as the others, so the type matches
-        fig.subplots_adjust(left=.1, right=.98, bottom=.2, top=.88)
-    else:
-        seasonal = read('adjusted_03_seasons')
-        fig, axes = plt.subplots(1, 3, figsize=(14.5, 7))
-        fig.subplots_adjust(left=.065, right=.98, bottom=.25, top=.76, wspace=.35)
-        header(fig, '03 / Temperature context', 'Does the response to temperature depend on recent experience?',
-               'Season-specific temperature responses, then a comparison at exactly 12.5 °C • other conditions held comparable')
-        for ax, rider in zip(axes[:2], ['member', 'casual']):
-            for season, col, marker, ls in [('spring', GREEN, 'o', '-'), ('autumn', ORANGE, 's', '--')]:
-                curve(ax, seasonal[(seasonal.rider == rider) & (seasonal.season == season)], col, marker, season.capitalize(), ls)
-            ax.axvline(17.5, color=GREY, ls=':', lw=.8)
-            temperature_axis(ax)
-            ax.set_xticks([5, 10, 15, 20])
-            frame(ax, True)
-            ax.set_title(RIDERS[rider][2])
-            ax.set_ylabel('Trips per day')
-            ax.legend(frameon=False)
-        ax = axes[2]
-    order = ['cooler', 'similar', 'warmer']
-    for i, (rider, (col, marker, label)) in enumerate(RIDERS.items()):
-        q = recent[recent.rider == rider].set_index('change').reindex(order)
-        error = np.array([q.estimate - q.lo, q.hi - q.estimate])
-        ax.bar(np.arange(3) + (i - .5) * .35, q.estimate, width=.32, color=col, label=label, yerr=error, capsize=3, error_kw={'lw': 1, 'ecolor': INK})
-    ax.set_xticks(range(3), ['Cooler', 'Similar', 'Warmer'])
-    ax.set_xlabel('Today compared with the previous week')
-    ax.set_ylabel('Trips per day')
-    ax.set_title('Today is 12.5 °C')
-    frame(ax, True)
-    ax.set_ylim(0, recent.hi.max() * 1.27)
-    ax.legend(frameon=False, loc='upper right')
+    seasonal = read('adjusted_03_seasons')
+    fig, axes = plt.subplots(1, 2, figsize=(12.5, 6.8))
+    fig.subplots_adjust(left=.08, right=.97, bottom=.25, top=.76, wspace=.27)
+    header(fig, '03 / Temperature context', 'Does the response to temperature depend on the season?',
+           'Season-specific temperature responses • other conditions held comparable')
+    for ax, rider in zip(axes, ['member', 'casual']):
+        for season, col, marker, ls in [('spring', GREEN, 'o', '-'), ('autumn', ORANGE, 's', '--')]:
+            curve(ax, seasonal[(seasonal.rider == rider) & (seasonal.season == season)], col, marker, season.capitalize(), ls)
+        ax.axvline(17.5, color=GREY, ls=':', lw=.8)
+        temperature_axis(ax)
+        ax.set_xticks([5, 10, 15, 20])
+        frame(ax, True)
+        ax.set_title(RIDERS[rider][2])
+        ax.set_ylabel('Trips per day')
+        ax.legend(frameon=False)
 
-    return finish(fig, '03_season_and_recent_context' if seasons else '03_recent_context', 'Season panels: month-level demand removed; both curves share the same 17.5 °C anchor by construction. Compare shapes, not overall seasonal usage.\nRecent context: cooler / warmer means >2 °C below / above the preceding 7-day mean; same current temperature and calendar distribution in all bars.\nYear–month, weekday, holidays, daylight, rain, snow and wind adjusted; 95% CI. These patterns cannot establish individual acclimatization.')
+    return finish(fig, '03_season_context', 'Month-level demand removed; both curves share the same 17.5 °C anchor by construction. Compare shapes, not overall seasonal usage.\nYear–month, weekday, holidays, daylight, rain, snow and wind adjusted; 95% CI. These patterns cannot establish individual acclimatization.')
 
 # 3b: The observed path through the year, week by week
 def figure_loop():
@@ -720,23 +691,13 @@ def section3():
             cold = row('adjusted_03_seasons', rider=rider, season=season, tbin=5).estimate
             mild = row('adjusted_03_seasons', rider=rider, season=season, tbin=15).estimate
             drops[rider, season] = 100 * (1 - cold / mild)
-    cooler = row('adjusted_03_recent', rider='member', change='cooler').estimate
-    warmer = row('adjusted_03_recent', rider='member', change='warmer').estimate
-    gap = 100 * (cooler / warmer - 1)
-    return f'''### Conclusion — temperature context matters, but the pattern is not simple habituation
+    return f'''### Conclusion — the season changes the response, but the pattern is not simple habituation
 **The seasonal curves suggest a stronger reduction in casual use as temperature falls in spring than in autumn.**
 Moving from the common 17.5 °C anchor to 7.5 °C, casual demand falls by about
 **{drops['casual','spring']:.0f}% in spring**, compared with **{drops['casual','autumn']:.0f}% in autumn**.
 The corresponding member reductions are closer: **{drops['member','spring']:.0f}% and {drops['member','autumn']:.0f}%**.
 This pattern does not support the simple idea that, after winter, cyclists must necessarily be less sensitive to cold.
 Above the anchor, the fitted spring response also rises more steeply, especially for casual riders.
-
-**The preceding week's temperature is associated with a smaller, but visible, difference at the same current temperature.**
-At exactly 12.5 °C, expected member departures are **{cooler:,.0f} after a warmer preceding week** (the “Cooler” bar),
-versus **{warmer:,.0f} after a colder preceding week** (the “Warmer” bar), a difference of about **{gap:.1f}%**.
-The same ordering appears for casual riders. A mild day following warmer conditions is therefore not the least-used
-scenario in this model. This is compatible with cycling activity persisting after a warm period, but does not establish
-that mechanism.
 
 The seasonal curves share their 17.5 °C level by construction: they compare **temperature-response shapes**, not total
 spring and autumn usage. The overall conclusion is that context is associated with the response, **not that individual
