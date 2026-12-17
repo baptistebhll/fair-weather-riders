@@ -383,17 +383,8 @@ def frame(ax, counts=False):
     if counts:
         ax.yaxis.set_major_formatter(FuncFormatter(lambda x, pos: f'{x:,.0f}'))
 
-def header(fig, kicker, title, subtitle):
-    if not plots.HEADLINES:
-        return
-    fig.text(.07, .97, kicker.upper(), fontsize=10, fontweight='bold', color=BLUE, va='top')
-    fig.text(.07, .925, title, fontsize=18, fontweight='bold', va='top')
-    fig.text(.07, .867, subtitle, fontsize=10.5, color=GREY, va='top')
-
-# Add the figure notes and save copies for the report.
-def finish(fig, name, footer):
-    if plots.HEADLINES:
-        fig.text(.07, .025, footer, fontsize=8.3, color=GREY, va='bottom')
+# Save copies of the figure for the report.
+def finish(fig, name):
     folder = OUT.parent / 'figures'
     folder.mkdir(parents=True, exist_ok=True)
     for ext in ['png', 'svg', 'pdf']:
@@ -414,22 +405,27 @@ def curve(ax, q, colour, marker, label, ls='-', x='temp', band=True):
     if band:
         ax.fill_between(q[x], q.lo, q.hi, color=colour, alpha=.13, linewidth=0)
 
-# 1: Demand at each temperature, other conditions held the same
-def figure1():
+# 1: Daily departures against temperature (observed=True adds the raw averages)
+def figure1(observed=True):
     style()
     d = read('adjusted_01_demand')
+    raw = read('observed_01_demand')
     fig, axes = plt.subplots(1, 2, figsize=(12.5, 6.8))
     fig.subplots_adjust(left=.08, right=.97, bottom=.22, top=.76, wspace=.27)
-    header(fig, '01 / Temperature and demand', 'How many trips at each temperature, all else equal?',
-           'Season, daylight and other weather held the same at every temperature • shading: 95% interval')
     for ax, (rider, (col, marker, label)) in zip(axes, RIDERS.items()):
-        curve(ax, d[d.rider == rider], col, marker, label)
+        q = d[d.rider == rider]
+        if observed:
+            z = raw[raw.rider == rider].merge(q[['tbin', 'temp']], on='tbin')
+            ax.plot(z.temp, z.trips, color='#A5ADB5', marker='.', ls=':', lw=1.4, label='Observed average')
+        curve(ax, q, col, marker, 'Adjusted' if observed else label)
         temperature_axis(ax)
         frame(ax, True)
         ax.set_ylabel('Trips per day')
         ax.set_title(label)
+        if observed:
+            ax.legend(frameon=False)
 
-    return finish(fig, '01_temperature_demand', 'Same calendar and other-weather distribution at every temperature; year–month, weekday, holidays and day length adjusted.\nPoisson model with a smooth temperature response; week-clustered 95% CI. Shown temperatures have ≥20 supporting days. Associations, not causal effects.')
+    return finish(fig, '01_temperature_demand')
 
 # 2: Classic/electric departures and electric share
 def figure2():
@@ -438,8 +434,6 @@ def figure2():
     shares = read('adjusted_02_share')
     fig, axes = plt.subplots(1, 3, figsize=(14, 6.8))
     fig.subplots_adjust(left=.065, right=.98, bottom=.23, top=.76, wspace=.35)
-    header(fig, '02 / Bike choice', 'Does assistance become more attractive in the cold or heat?',
-           'Departures and electric share at each temperature, with season, daylight and other weather held the same')
     for ax, rider in zip(axes[:2], ['member', 'casual']):
         for bike, (col, marker, label) in BIKES.items():
             curve(ax, rates[(rates.rider == rider) & (rates.bike == bike)], col, marker, label, ls='-' if bike == 'classic' else '--')
@@ -456,7 +450,7 @@ def figure2():
     axes[2].set_ylabel('E-bike share (%)')
     axes[2].legend(frameon=False)
 
-    return finish(fig, '02_electric_share_and_volumes', 'Docking-station departures between 06:00 and 23:59, modelled by day; temperature is the daytime mean. Shading: week-clustered 95% CI.\nCalendar effects account for broad fleet changes, but station-level availability is unobserved. A higher share does not prove a freely chosen switch.')
+    return finish(fig, '02_electric_share_and_volumes')
 
 # 3: Spring versus autumn
 def figure3():
@@ -464,8 +458,6 @@ def figure3():
     seasonal = read('adjusted_03_seasons')
     fig, axes = plt.subplots(1, 2, figsize=(12.5, 6.8))
     fig.subplots_adjust(left=.08, right=.97, bottom=.25, top=.76, wspace=.27)
-    header(fig, '03 / Temperature context', 'Does the response to temperature depend on the season?',
-           'Season-specific temperature responses • other conditions held comparable')
     for ax, rider in zip(axes, ['member', 'casual']):
         for season, col, marker, ls in [('spring', GREEN, 'o', '-'), ('autumn', ORANGE, 's', '--')]:
             curve(ax, seasonal[(seasonal.rider == rider) & (seasonal.season == season)], col, marker, season.capitalize(), ls)
@@ -477,7 +469,7 @@ def figure3():
         ax.set_ylabel('Trips per day')
         ax.legend(frameon=False)
 
-    return finish(fig, '03_season_context', 'Month-level demand removed; both curves share the same 17.5 °C anchor by construction. Compare shapes, not overall seasonal usage.\nYear–month, weekday, holidays, daylight, rain, snow and wind adjusted; 95% CI. These patterns cannot establish individual acclimatization.')
+    return finish(fig, '03_season_context')
 
 # 3b: The observed path through the year, week by week
 def figure_loop():
@@ -486,8 +478,6 @@ def figure_loop():
     colour = np.select([w.month.between(3, 5), w.month.between(9, 11)], [GREEN, ORANGE], plots.PAL['ink3'])
     fig, axes = plt.subplots(1, 2, figsize=(12.5, 6.8))
     fig.subplots_adjust(left=.08, right=.97, bottom=.22, top=.76, wspace=.27)
-    header(fig, '03 / Temperature context', 'Does riding come back the way it left?',
-           'Weekly averages of an average year, 2021–2024, smoothed over three weeks • not adjusted')
     for ax, rider in zip(axes, ['member', 'casual']):
         x, y = w.temp.to_numpy(), w[rider].to_numpy()
         for i in range(len(w)):
@@ -509,20 +499,17 @@ def figure_loop():
     axes[1].plot([], [], color=ORANGE, lw=2.5, label='Autumn (Sep–Nov)')
     axes[1].legend(frameon=False, loc='upper left')
 
-    return finish(fig, '03b_seasonal_loop', 'Each point is a week of the year: mean daytime temperature and trips per day, averaged over 2021–2024 and smoothed over three weeks.\nObserved averages, not adjusted: the calendar (school year, holidays, tourism) and the rest of the weather move with the season too.')
+    return finish(fig, '03b_seasonal_loop')
 
 
 # 4: Departures and temperature around the start of a cold spell (indexed=True: one panel, day -3 = 100, for the story)
 def figure4(indexed=False):
     style()
     d = read('adjusted_04_events')
-    n = int(d.events.iloc[0])
     if indexed:
         return figure4_indexed(d)
     fig, (ax, b) = plt.subplots(2, 1, figsize=(11.8, 7.6), sharex=True, gridspec_kw={'height_ratios': [2.2, 1]})
     fig.subplots_adjust(left=.1, right=.96, bottom=.19, top=.76, hspace=.18)
-    header(fig, '04 / Sustained cold', 'Does adjusted demand recover while the cold persists?',
-           f'{n} cold spells • calendar and other weather corrected; the temperature variation is retained')
     for rider, (col, marker, label) in RIDERS.items():
         curve(ax, d[d.rider == rider], col, marker, label, ls='-' if rider == 'member' else '--', x='k')
     q = d[d.rider == 'member'].sort_values('k')
@@ -541,7 +528,7 @@ def figure4(indexed=False):
         panel.axvline(0, color=GREY, ls='--', lw=.8)
         panel.axvspan(0, 3, color=BLUE, alpha=.04)
 
-    return finish(fig, '04_cold_spell_adaptation', 'Observed counts are rescaled to the same calendar, daylight and other-weather mix; temperature and unexplained variation remain. Day 0 is not zeroed.\nShading: 95% episode-bootstrap intervals, conditional on the fitted adjustment model. Only nine episodes; this does not isolate an adaptation effect.')
+    return finish(fig, '04_cold_spell_adaptation')
 
 def figure4_indexed(d):
     fig, ax = plt.subplots(figsize=(12.5, 6.2))
@@ -562,7 +549,7 @@ def figure4_indexed(d):
     ax.set_ylabel('Trips per day (day −3 = 100)')
     ax.set_xlabel('Days from the first cold day, with the mean temperature')
     frame(ax)
-    return finish(fig, '04_cold_spell_indexed', 'Each line relative to its own day −3; calendar and other weather corrected, temperature retained. Shading: 95% episode-bootstrap intervals.')
+    return finish(fig, '04_cold_spell_indexed')
 
 
 # 5: Hourly volumes and shares of daily departures
@@ -571,8 +558,6 @@ def figure5():
     d = read('adjusted_05_timing')
     fig, axes = plt.subplots(2, 2, figsize=(13, 9), sharex=True, gridspec_kw={'height_ratios': [1.45, 1]})
     fig.subplots_adjust(left=.085, right=.97, bottom=.17, top=.79, wspace=.25, hspace=.2)
-    header(fig, '05 / Daily rhythm', 'Does temperature change both trip volume and departure timing?',
-           'Same calendar and other weather within each day type • lower panels separate timing from total demand')
     groups = [('Cold: 2.5 °C', BLUE, 'o', '-'), ('Mild: 17.5 °C', GREY, 's', '--'), ('Warm: 27.5 °C', ORANGE, '^', '-.')]
     for column, day_type in enumerate(['Weekdays', 'Weekends']):
         upper, lower = axes[:, column]
@@ -591,7 +576,7 @@ def figure5():
             panel.set_ylim(bottom=0)
             frame(panel, panel is upper)
 
-    return finish(fig, '05_departure_timing', 'Separate hourly Poisson models adjust year–month, weekday, holidays, daylight, rain, snow and wind. Temperature is the daytime mean.\nUpper shading: pointwise week-clustered 95% CI. Lower curves sum to 100% within each scenario; they do not track individual riders rescheduling trips.')
+    return finish(fig, '05_departure_timing')
 
 # 6: Typical distance and  duration on comparable trips
 def figure6():
@@ -600,8 +585,6 @@ def figure6():
     duration = read('adjusted_06_duration')
     fig, axes = plt.subplots(1, 2, figsize=(12.5, 7))
     fig.subplots_adjust(left=.08, right=.97, bottom=.24, top=.76, wspace=.28)
-    header(fig, '06 / Journey', 'Shorter journeys, or shorter times on comparable routes?',
-           'Adjusted distance in kilometres and typical duration in minutes • shaded bands show 95% uncertainty')
     for ax, d, kind in zip(axes, [distance, duration], ['distance', 'duration']):
         for bike, (col, marker, label) in BIKES.items():
             curve(ax, d[d.bike == bike], col, marker, label, ls='-' if bike == 'classic' else '--')
@@ -614,7 +597,7 @@ def figure6():
     for ax in axes:
         ax.set_xlabel('Temperature at departure (°C)')
 
-    return finish(fig, '06_distance_and_duration', 'Geometric means from the 10% sample of eligible 1–10 km trips; year–month, hour × weekday, holidays, daylight, rider type and other weather adjusted.\nLeft: origin-station effects, straight-line distance. Right: directed-route effects and headwind. Shading: date-clustered 95% CI.\nSupport restrictions differ between models; these are neither all-trip averages nor measures of pedalling speed.')
+    return finish(fig, '06_distance_and_duration')
 
 
 # -------- Conclusions for the notebook --------
