@@ -54,6 +54,7 @@ def absorb(A, groups, max_iter=200, tol=1e-8):
 # -------- Models and predictions --------
 
 REFERENCE = 17.5
+COLD = -2.5
 
 SPLINE = 'bs(temp, knots=(-5, 5, 15, 25), degree=3, lower_bound=-30, upper_bound=45, include_intercept=False) - 1'
 TEMP = ' + '.join(f's{i}' for i in range(7))
@@ -137,6 +138,23 @@ def marginal(result, design, reference, changes, kind='count'):
     return dict(estimate=estimate, lo=float(lo), hi=float(hi)), gradient
 
 
+# Change from the reference temperature to `cold` on the same days, by the delta method:
+# in % for counts, in percentage points for shares. Also returns the gradient of that change.
+def change(result, design, reference, cold=COLD, fixed=None, kind='count'):
+    a, ga = marginal(result, design, reference, {'temp': cold, **(fixed or {})}, kind)
+    b, gb = marginal(result, design, reference, {'temp': REFERENCE, **(fixed or {})}, kind)
+    if kind == 'count':
+        ratio = a['estimate'] / b['estimate']
+        z, g = np.log(ratio), ga / a['estimate'] - gb / b['estimate']
+        se = np.sqrt(g @ np.asarray(result.cov_params()) @ g)
+        estimate, lo, hi = 100 * (np.exp([z, z - 1.96 * se, z + 1.96 * se]) - 1)
+        return dict(estimate=estimate, lo=lo, hi=hi), 100 * ratio * g
+    g = 100 * (ga - gb)
+    estimate = 100 * (a['estimate'] - b['estimate'])
+    se = np.sqrt(g @ np.asarray(result.cov_params()) @ g)
+    return dict(estimate=estimate, lo=estimate - 1.96 * se, hi=estimate + 1.96 * se), g
+
+
 # Keep temperature bands with enough observed days.
 def temperature_grid(d, minimum_days=20):
     rows = []
@@ -150,14 +168,15 @@ def temperature_grid(d, minimum_days=20):
 
 
 # -------- 1: Daily departures --------
-def demand(d):  
-    
-    rows = []
+def demand(d):
+    rows, changes = [], []
     for rider in ['member', 'casual']:
         model, design = fit(d, d[rider], f'{TEMP} + {NUISANCE}', name=f'demand_{rider}')
         for point in temperature_grid(d):
             value, _ = marginal(model, design, d, {'temp': point['temp']})
             rows.append(dict(rider=rider, **point, **value))
+        changes.append(dict(rider=rider, measure='departures (%)', **change(model, design, d)[0]))
+    save(pd.DataFrame(changes), 'adjusted_01_change')
     return save(pd.DataFrame(rows), 'adjusted_01_demand')
 
 
@@ -172,7 +191,7 @@ def bike_panel(d):
 # -------- 2: Electric share and departure volumes --------
 def ebikes(d):
     panel = bike_panel(d)
-    rates, shares = [], []
+    rates, shares, changes = [], [], []
     for rider in ['member', 'casual']:
         q = panel[panel.rider == rider].copy()
         for bike in ['classic', 'ebike']:
@@ -180,11 +199,15 @@ def ebikes(d):
             for point in temperature_grid(q):
                 value, _ = marginal(model, design, q, {'temp': point['temp']})
                 rates.append(dict(rider=rider, bike=bike, **point, **value))
+            name = 'electric' if bike == 'ebike' else bike
+            changes.append(dict(rider=rider, measure=f'{name} departures (%)', **change(model, design, q)[0]))
         q = q[q['classic'] + q.ebike > 0]
         model, design = fit(q, q[['ebike', 'classic']], f'{TEMP} + {NUISANCE}', kind='share', name=f'share_{rider}')
         for point in temperature_grid(q):
             value, _ = marginal(model, design, q, {'temp': point['temp']}, 'share')
             shares.append(dict(rider=rider, **point, **{k: 100 * v for k, v in value.items()}))
+        changes.append(dict(rider=rider, measure='electric share (points)', **change(model, design, q, kind='share')[0]))
+    save(pd.DataFrame(changes), 'adjusted_02_change')
     save(pd.DataFrame(rates), 'adjusted_02_rates')
     return save(pd.DataFrame(shares), 'adjusted_02_share')
 
@@ -196,7 +219,7 @@ def context(d):
     support = q.groupby(['tbin', 'season']).size().unstack(fill_value=0)
     common = support.index[support.min(axis=1) >= 20]
     formula = 'p1 + p2 + p3 + autumn_p1 + autumn_p2 + autumn_p3 + ' + NUISANCE
-    rows = []
+    rows, changes = [], []
     for rider in ['member', 'casual']:
         model, design = fit(q, q[rider], formula, name=f'season_response_{rider}')
         for season, flag in [('spring', 0), ('autumn', 1)]:
@@ -204,6 +227,15 @@ def context(d):
                 value, _ = marginal(model, design, q, {'temp': b + 2.5, 'autumn': flag})
                 rows.append(dict(rider=rider, season=season, tbin=int(b), temp=b + 2.5,
                                  days=int(support.loc[b, season]), **value))
+        # From 17.5 to 7.5 C in each season, and spring minus autumn (percentage points)
+        (spring, g_spring), (autumn, g_autumn) = [change(model, design, q, 7.5, {'autumn': flag}) for flag in (0, 1)]
+        g = g_spring - g_autumn
+        gap = spring['estimate'] - autumn['estimate']
+        se = np.sqrt(g @ np.asarray(model.cov_params()) @ g)
+        changes += [dict(rider=rider, measure='spring (%)', **spring), dict(rider=rider, measure='autumn (%)', **autumn),
+                    dict(rider=rider, measure='spring minus autumn (points)', estimate=gap,
+                         lo=gap - 1.96 * se, hi=gap + 1.96 * se)]
+    save(pd.DataFrame(changes), 'adjusted_03_change')
     # Year-month effects remove seasonal levels; both curves share the 17.5 C anchor.
     return save(pd.DataFrame(rows), 'adjusted_03_seasons')
 
@@ -281,6 +313,21 @@ def log_level(yraw, Xraw, Xwithin, residual, inverse, beta, contrast, daycode, p
     return dict(estimate=estimate, lo=lo, hi=hi)
 
 
+# Change in log distance or duration between two temperatures (contrast of the spline terms), in %, with the
+# same day-clustered uncertainty as log_level.
+def log_change(Xwithin, residual, inverse, beta, contrast, daycode, parameter_count):
+    n = len(residual)
+    n_days = int(np.max(daycode)) + 1
+    scores = np.zeros((n_days, Xwithin.shape[1]))
+    np.add.at(scores, daycode, Xwithin * residual[:, None])
+    influence = scores @ inverse @ contrast
+    correction = n_days / (n_days - 1) * (n - 1) / (n - parameter_count)
+    se = np.sqrt(correction * (influence @ influence))
+    z = contrast @ beta
+    estimate, lo, hi = 100 * (np.exp([z, z - 1.96 * se, z + 1.96 * se]) - 1)
+    return dict(estimate=estimate, lo=lo, hi=hi)
+
+
 # -------- 6: Distance and  duration --------
 def journeys():
     d = pd.read_parquet(DATA / 'duration_sample.parquet')
@@ -297,6 +344,7 @@ def journeys():
     from pandas.tseries.holiday import USFederalHolidayCalendar
     d['holiday'] = d.date.isin(USFederalHolidayCalendar().holidays('2021-01-01', '2025-06-01')).astype(int)
     d = features(d)
+    changes = []
     for outcome, spatial in [('distance', 'skey'), ('duration', 'route')]:
         rows = []
         for bike in ['classic', 'ebike']:
@@ -331,8 +379,15 @@ def journeys():
                 value = log_level(yraw, Xraw, X, residual, inv, beta, contrast, daycode, k)
                 rows.append(dict(bike=bike, tbin=int(b), temp=temperature,
                                  trips=int(support.loc[b, 'n']), days=int(support.loc[b, 'days']), **value))
+            splines = [features(q.iloc[[0]].assign(temp=t))[[f's{i}' for i in range(7)]].to_numpy()[0]
+                       for t in (COLD, REFERENCE)]
+            contrast = np.zeros(X.shape[1])
+            contrast[:7] = splines[0] - splines[1]
+            changes.append(dict(bike=bike, measure=f'{outcome} (%)',
+                                **log_change(X, residual, inv, beta, contrast, daycode, k)))
             print('Adjusted journey:', outcome, bike, len(q), 'trips', flush=True)
         save(pd.DataFrame(rows), 'adjusted_06_' + outcome)
+    save(pd.DataFrame(changes), 'adjusted_06_change')
 
 
 # -------- Observed comparison --------
@@ -604,6 +659,13 @@ def figure6():
 
 def table(name):
     return pd.read_csv(OUT / f'{name}.csv')
+
+
+# Changes from 17.5 C to a colder temperature (2.5 C below zero, or 7.5 C for the seasons), with 95% intervals.
+def changes(name, by):
+    d = table(name)
+    d['change'] = [f'{e:+.1f} [{lo:+.1f}, {hi:+.1f}]' for e, lo, hi in zip(d.estimate, d.lo, d.hi)]
+    return d.pivot(index='measure', columns=by, values='change').reindex(d.measure.unique()).rename_axis(None)
 
 
 def row(name, **filters):
