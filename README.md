@@ -8,8 +8,8 @@ We study how the weather changes the way people use Divvy, Chicago's bike-share 
 ## Research questions
 1. When rain starts, how much do Divvy trips fall, and do Uber/Lyft trips rise at the same time?
 2. After the rain, who comes back first: electric or classic bikes, members or casual riders, and does it depend on the season?
-3. How much does a headwind lengthen a ride, and does a tailwind give the time back?
-4. How does temperature change who rides, on which bike, and when?
+3. How much does wind reduce riding, how much does a headwind lengthen a ride, and does a tailwind give the time back?
+4. How does temperature change who rides, on which bike, when and how far?
 
 ### Extensions
 Of the five further questions we listed in P2, the data story answers one and part of another:
