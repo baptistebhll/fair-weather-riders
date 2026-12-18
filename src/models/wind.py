@@ -349,13 +349,13 @@ def with_wind(t: pd.DataFrame, w: pd.DataFrame) -> pd.DataFrame:
     d["head_p"] = d.ws_p * np.cos(np.radians(d.bear - d.wd_p))
     d["ld"] = np.log(d.dur_s.astype(float))
     d["dev"] = d.ld - d.groupby(["skey", "ekey"], observed=True).ld.transform("mean")
-    return d[["dev", "head", "head_p"]]
+    return d[["month", "dev", "head", "head_p"]]
 
 
 def by_bin(d: pd.DataFrame, wind: str) -> pd.DataFrame:
-    """Sum and count of dev per 1 m/s bin of the column `wind`; bins past +-9 m/s are grouped."""
+    """Sum and count of dev per month and 1 m/s bin of the column `wind`; bins past +-9 m/s are grouped."""
     bins = d[wind].round().clip(-9, 9).astype(int).rename("bin")
-    return d.groupby(bins).dev.agg(total="sum", n="size").reset_index()
+    return d.groupby([d.month, bins]).dev.agg(total="sum", n="size").reset_index()
 
 
 def pool(bins: pd.DataFrame) -> pd.DataFrame:
@@ -386,18 +386,40 @@ def build_headwind():
         for bike, rider in GROUPS:
             d = with_wind(s[(s.bike == bike) & (s.rider == rider)], w)
             if len(d) >= MIN_TRIPS:
-                rows += [by_bin(d, wind).assign(bike=bike, rider=rider, spec=spec) for spec, wind in SPECS.items()]
-    table = pool(pd.concat(rows))
+                rows += [by_bin(d, wind).assign(year=y, bike=bike, rider=rider, spec=spec)
+                         for spec, wind in SPECS.items()]
+    months = pd.concat(rows)
+    months.to_csv(paths.out(paths.WIND) / "slowdown_months.csv", index=False)
+    table = pool(months)
     table.to_csv(paths.out(paths.WIND) / "slowdown_pooled.csv", index=False)
     print(summary_table(table).to_string())
 
 
 # Ride-time change by 1 m/s bin of wind along the trip (built on first use)
 def headwind_table() -> pd.DataFrame:
-    f = paths.WIND / "slowdown_pooled.csv"
-    if not f.exists():
+    if not (paths.WIND / "slowdown_months.csv").exists():
         build_headwind()
-    return pd.read_csv(f)
+    return pd.read_csv(paths.WIND / "slowdown_pooled.csv")
+
+
+# The 5 m/s tailwind and headwind effects with 95% intervals from resampling months (as for departures), and the
+# placebo
+def interval_table(table: pd.DataFrame) -> pd.DataFrame:
+    m = pd.read_csv(paths.WIND / "slowdown_months.csv").query("spec == 'main' and bin in [-5, 0, 5]")
+    sums = m.assign(ym=m.year * 100 + m.month).pivot_table(index="ym", columns=["bike", "rider", "bin"],
+                                                           values=["total", "n"], aggfunc="sum", fill_value=0)
+    names = {-5: "5 m/s tailwind (%)", 5: "5 m/s headwind (%)"}
+
+    def result(t: pd.DataFrame) -> pd.DataFrame:
+        mean = lambda bike, rider, b: t[("total", bike, rider, b)] / t[("n", bike, rider, b)]
+        return pd.DataFrame({(bike, rider, name): 100 * (mean(bike, rider, b) - mean(bike, rider, 0))
+                             for bike, rider in GROUPS for b, name in names.items()})
+
+    r = bootstrap_months(sums, result)
+    r["text"] = [f"{e:+.2f} [{lo:+.2f}, {hi:+.2f}]" for e, lo, hi in zip(r.estimate, r.low, r.high)]
+    out = r.text.unstack()[list(names.values())]
+    out.index.names = ["bike", "rider"]
+    return out.join(summary_table(table)["placebo headwind"].map("{:+.2f}".format).rename("placebo headwind (%)"))
 
 
 # Median ride time and how often riders face a headwind, in one riding season

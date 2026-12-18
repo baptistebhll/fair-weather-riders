@@ -1,6 +1,8 @@
 # Fair-weather riders: what Chicago's weather does to a Divvy ride
 
-**Data story:** https://epfl-ada.github.io/ada2026-ada-2026-project-group-61/ (built from `website/story.ipynb` by `website/build.py`)
+**Data story:** https://epfl-ada.github.io/ada2026-ada-2026-project-group-61/
+
+**Results notebook:** [`results.ipynb`](results.ipynb): the data, its cleaning, and for each research question the method, results and limits.
 
 ## Abstract
 We study how the weather changes the way people use Divvy, Chicago's bike-share system, using all 24 million trips from January 2021 to May 2025, hourly and minute-level weather, and city-wide Uber/Lyft counts. When rain starts, do riders give up and take a car instead? Do cold and rain push them onto e-bikes? How much does a headwind slow a ride, and does a tailwind give the time back? To separate weather from season, each analysis compares like with like: the same storm minute by minute, the same route in the same hour, the same station in the same month.
@@ -8,8 +10,8 @@ We study how the weather changes the way people use Divvy, Chicago's bike-share 
 ## Research questions
 1. When rain starts, how much do Divvy trips fall, and do Uber/Lyft trips rise at the same time?
 2. After the rain, who comes back first: electric or classic bikes, members or casual riders, and does it depend on the season?
-3. How much does a headwind lengthen a ride, and does a tailwind give the time back?
-4. How does temperature change who rides, on which bike, and when?
+3. How much does wind reduce riding, how much does a headwind lengthen a ride, and does a tailwind give the time back?
+4. How does temperature change who rides, on which bike, when and how far?
 
 ### Extensions
 Of the five further questions we listed in P2, the data story answers one and part of another:
@@ -53,6 +55,6 @@ Team KungFuPandas:
 - **Eliott Cuvillier**: Divvy build pipeline; the combined story notebook; the story's opening and closing, and editing.
 
 ## Reproduce
-Python 3.12: `pip install -r pip_requirements.txt`, then `bash src/scripts/run_all.sh` to download and build the data (details in `data/README.md`). `results.ipynb` is our results notebook: the data, its cleaning, and for each research question the method, estimates, checks and limits. `website/story.ipynb` is only the source text of the data story, which `website/build.py` turns into the website.
+Python 3.12: `pip install -r pip_requirements.txt`, then `bash src/scripts/run_all.sh` to download and build the data (see `data/README.md`), then run `results.ipynb`. The notebook calls the code in `src/`: `src/data` builds the datasets and `src/models` has one module per research question. The data story's source is `website/story.ipynb`, which `website/build.py` turns into the website.
 
-<sub>We used AI assistants to organise and rephrase this README, to help with data manipulation techniques, and to draft and build the data story website. We also brainstormed with them extensively, as a sounding board rather than a source of finished ideas: every idea we kept was substantially reshaped by the team through many rounds of our own feedback.</sub>
+<sub>We used AI assistants to organise and rephrase this README, to help with data manipulation techniques, to refactor and reformat the repository, and to draft and build the data story website. We also brainstormed with them extensively, as a sounding board rather than a source of finished ideas: every idea we kept was substantially reshaped by the team through many rounds of our own feedback.</sub>
